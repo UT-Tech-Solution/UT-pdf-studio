@@ -1,419 +1,250 @@
 import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.mjs";
 
-pdfjsLib.GlobalWorkerOptions.workerSrc =
+(() => {
+  "use strict";
+
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
     "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
 
-export function initCompare() {
-    const get = id => document.getElementById(id);
+  const $ = id => document.getElementById(id);
+  const e = {
+    drop1: $("compareDropZone1"), file1: $("compareFile1"),
+    preview1: $("comparePreview1"), name1: $("compareName1"),
+    size1: $("compareSize1"), remove1: $("compareRemove1"),
+    drop2: $("compareDropZone2"), file2: $("compareFile2"),
+    preview2: $("comparePreview2"), name2: $("compareName2"),
+    size2: $("compareSize2"), remove2: $("compareRemove2"),
+    button: $("compareBtn"), progress: $("compareProgress"),
+    progressText: $("compareProgressText"),
+    progressBar: $("compareProgressBar"), result: $("compareResult"),
+    originalPages: $("compareOriginalPages"),
+    originalSize: $("compareOriginalSize"),
+    modifiedPages: $("compareModifiedPages"),
+    modifiedSize: $("compareModifiedSize"),
+    pageDifference: $("comparePageDifference"),
+    summary: $("compareSummaryText"),
+    originalText: $("compareOriginalText"),
+    modifiedText: $("compareModifiedText"),
+    differences: $("compareDifferences"),
+    reset: $("compareResetBtn"), error: $("compareError")
+  };
 
-    const dropZone1 = get("compareDropZone1");
-    const input1 = get("compareFile1");
-    const preview1 = get("comparePreview1");
-    const name1 = get("compareName1");
-    const size1 = get("compareSize1");
-    const remove1 = get("compareRemove1");
+  let files = [null, null];
 
-    const dropZone2 = get("compareDropZone2");
-    const input2 = get("compareFile2");
-    const preview2 = get("comparePreview2");
-    const name2 = get("compareName2");
-    const size2 = get("compareSize2");
-    const remove2 = get("compareRemove2");
+  const formatSize = n => n < 1024 ? `${n} B` :
+    n < 1048576 ? `${(n / 1024).toFixed(1)} KB` :
+    `${(n / 1048576).toFixed(2)} MB`;
 
-    const compareButton = get("compareBtn");
-    const progress = get("compareProgress");
-    const progressText = get("compareProgressText");
-    const progressBar = get("compareProgressBar");
+  function error(message) {
+    e.error.textContent = message;
+    e.error.hidden = false;
+  }
 
-    const result = get("compareResult");
-    const originalPages = get("compareOriginalPages");
-    const originalSize = get("compareOriginalSize");
-    const modifiedPages = get("compareModifiedPages");
-    const modifiedSize = get("compareModifiedSize");
-    const pageDifference = get("comparePageDifference");
-    const summaryText = get("compareSummaryText");
-    const originalText = get("compareOriginalText");
-    const modifiedText = get("compareModifiedText");
-    const differences = get("compareDifferences");
+  function clearError() {
+    e.error.textContent = "";
+    e.error.hidden = true;
+  }
 
-    const resetButton = get("compareResetBtn");
-    const errorBox = get("compareError");
+  function progress(value, message) {
+    e.progress.hidden = false;
+    e.progressText.textContent = message;
+    e.progressBar.style.width = `${value}%`;
+    e.progressBar.setAttribute("aria-valuenow", value);
+  }
 
-    if (!dropZone1 || !dropZone2 || !compareButton) return;
+  function selectFile(index, file) {
+    clearError();
+    if (!file) return;
 
-    let file1 = null;
-    let file2 = null;
-    let isProcessing = false;
-
-    function formatSize(bytes) {
-        if (bytes < 1024) return `${bytes} Bytes`;
-
-        const units = ["KB", "MB", "GB"];
-        let size = bytes / 1024;
-        let index = 0;
-
-        while (size >= 1024 && index < units.length - 1) {
-            size /= 1024;
-            index++;
-        }
-
-        return `${size.toFixed(2)} ${units[index]}`;
+    if (file.type !== "application/pdf" &&
+        !file.name.toLowerCase().endsWith(".pdf")) {
+      error("Please select a valid PDF file.");
+      return;
     }
 
-    function showError(message) {
-        if (!errorBox) return;
-        errorBox.textContent = message;
-        errorBox.hidden = false;
+    if (file.size > 500 * 1024 * 1024) {
+      error("Please choose a PDF smaller than 500 MB.");
+      return;
     }
 
-    function clearError() {
-        if (!errorBox) return;
-        errorBox.textContent = "";
-        errorBox.hidden = true;
+    files[index] = file;
+    const n = index + 1;
+    e[`name${n}`].textContent = file.name;
+    e[`size${n}`].textContent = formatSize(file.size);
+    e[`preview${n}`].hidden = false;
+    e.result.hidden = true;
+  }
+
+  function resetFile(index) {
+    files[index] = null;
+    const n = index + 1;
+    e[`file${n}`].value = "";
+    e[`preview${n}`].hidden = true;
+    e[`name${n}`].textContent = "";
+    e[`size${n}`].textContent = "";
+    e.result.hidden = true;
+  }
+
+  async function extractPDF(file, index) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const task = pdfjsLib.getDocument({ data: bytes });
+    const pdf = await task.promise;
+    const pages = pdf.numPages;
+    const textParts = [];
+
+    for (let pageNumber = 1; pageNumber <= pages; pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
+      const content = await page.getTextContent();
+      const text = content.items
+        .map(item => item.str || "")
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      textParts.push(`Page ${pageNumber}\n${text}`);
+      progress(
+        Math.round(((index * 50) + (pageNumber / pages) * 45)),
+        `Reading PDF ${index + 1}: page ${pageNumber} of ${pages}...`
+      );
     }
 
-    function setProgress(percent, message) {
-        if (progress) progress.hidden = false;
-        if (progressText) progressText.textContent = message;
+    return { pages, text: textParts.join("\n\n") };
+  }
 
-        if (progressBar) {
-            progressBar.style.width = `${percent}%`;
-            progressBar.setAttribute("aria-valuenow", String(percent));
-        }
+  function wordDifferences(a, b) {
+    const first = a.split(/\s+/).filter(Boolean);
+    const second = b.split(/\s+/).filter(Boolean);
+    const max = Math.max(first.length, second.length);
+    const changes = [];
+
+    for (let i = 0; i < max; i++) {
+      if (first[i] !== second[i]) {
+        changes.push({
+          old: first[i] ?? "(none)",
+          current: second[i] ?? "(none)"
+        });
+      }
     }
 
-    function hideProgress() {
-        if (progress) progress.hidden = true;
-        if (progressBar) progressBar.style.width = "0%";
+    return changes;
+  }
+
+  function safeText(parent, text) {
+    parent.textContent = text || "No extractable text found.";
+  }
+
+  async function compare() {
+    clearError();
+
+    if (!files[0] || !files[1]) {
+      return error("Please select both PDF files before comparing.");
     }
 
-    function updateInterface() {
-        if (preview1) preview1.hidden = !file1;
-        if (preview2) preview2.hidden = !file2;
+    if (e.button.disabled) return;
+    e.button.disabled = true;
+    e.result.hidden = true;
 
-        if (file1) {
-            if (name1) name1.textContent = file1.name;
-            if (size1) size1.textContent = formatSize(file1.size);
-        }
+    try {
+      progress(5, "Starting comparison...");
 
-        if (file2) {
-            if (name2) name2.textContent = file2.name;
-            if (size2) size2.textContent = formatSize(file2.size);
-        }
+      const original = await extractPDF(files[0], 0);
+      const modified = await extractPDF(files[1], 1);
 
-        if (compareButton) {
-            compareButton.disabled = !file1 || !file2 || isProcessing;
-        }
+      progress(95, "Preparing comparison results...");
 
-        if (remove1) remove1.disabled = isProcessing;
-        if (remove2) remove2.disabled = isProcessing;
-    }
+      const changes = wordDifferences(original.text, modified.text);
+      const pageDiff = modified.pages - original.pages;
 
-    function validateFile(file) {
-        return file && (
-            file.type === "application/pdf" ||
-            /\.pdf$/i.test(file.name)
-        );
-    }
+      e.originalPages.textContent = original.pages;
+      e.originalSize.textContent = formatSize(files[0].size);
+      e.modifiedPages.textContent = modified.pages;
+      e.modifiedSize.textContent = formatSize(files[1].size);
+      e.pageDifference.textContent =
+        pageDiff > 0 ? `+${pageDiff}` : String(pageDiff);
 
-    function setFile(which, file) {
-        if (!file || isProcessing) return;
+      e.summary.textContent =
+        `${changes.length} text difference(s) detected. ` +
+        (pageDiff === 0
+          ? "Both PDFs have the same number of pages."
+          : `The modified PDF has ${Math.abs(pageDiff)} ${Math.abs(pageDiff) === 1 ? "page" : "pages"} ${pageDiff > 0 ? "more" : "fewer"}.`);
 
-        clearError();
+      safeText(e.originalText, original.text);
+      safeText(e.modifiedText, modified.text);
 
-        if (!validateFile(file)) {
-            showError("Please select a valid PDF file.");
-            return;
-        }
+      e.differences.replaceChildren();
 
-        if (file.size > 500 * 1024 * 1024) {
-            showError("Each PDF file cannot exceed 500 MB.");
-            return;
-        }
+      if (!changes.length) {
+        e.differences.textContent = "No text differences detected.";
+      } else {
+        const limit = 300;
+        changes.slice(0, limit).forEach((change, index) => {
+          const row = document.createElement("div");
+          row.className = "comparison-difference";
 
-        if (which === 1) file1 = file;
-        else file2 = file;
+          const number = document.createElement("strong");
+          number.textContent = `${index + 1}. `;
 
-        if (result) result.hidden = true;
+          const oldText = document.createElement("span");
+          oldText.textContent = `Original: ${change.old}`;
 
-        updateInterface();
-    }
+          const newText = document.createElement("span");
+          newText.textContent = `Modified: ${change.current}`;
 
-    async function extractPdfData(file, onProgress) {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-
-        const loadingTask = pdfjsLib.getDocument({
-            data: bytes
+          row.append(number, oldText, document.createElement("br"), newText);
+          e.differences.appendChild(row);
         });
 
-        const pdf = await loadingTask.promise;
-        const pageTexts = [];
-
-        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
-            const page = await pdf.getPage(pageNumber);
-            const content = await page.getTextContent();
-
-            const text = content.items
-                .map(item => item.str || "")
-                .join(" ")
-                .replace(/\s+/g, " ")
-                .trim();
-
-            pageTexts.push(text);
-
-            if (onProgress) {
-                onProgress(pageNumber, pdf.numPages);
-            }
+        if (changes.length > limit) {
+          const note = document.createElement("p");
+          note.textContent = `Showing the first ${limit} differences out of ${changes.length}.`;
+          e.differences.appendChild(note);
         }
+      }
 
-        return {
-            pageCount: pdf.numPages,
-            pageTexts,
-            size: file.size
-        };
+      progress(100, "Comparison complete!");
+      e.result.hidden = false;
+
+    } catch (err) {
+      console.error(err);
+      error(err.message || "Unable to compare these PDFs. Check that they are valid and not password-protected.");
+    } finally {
+      e.button.disabled = false;
     }
+  }
 
-    function comparePageTexts(first, second) {
-        const maxPages = Math.max(
-            first.pageTexts.length,
-            second.pageTexts.length
-        );
+  function reset() {
+    resetFile(0);
+    resetFile(1);
+    e.result.hidden = true;
+    e.progress.hidden = true;
+    e.progressBar.style.width = "0%";
+    e.button.disabled = false;
+    clearError();
+  }
 
-        const changed = [];
-        const added = [];
-        const removed = [];
+  [0, 1].forEach(index => {
+    const n = index + 1;
 
-        for (let index = 0; index < maxPages; index++) {
-            const a = first.pageTexts[index];
-            const b = second.pageTexts[index];
+    e[`file${n}`].addEventListener("change", ev =>
+      selectFile(index, ev.target.files[0]));
 
-            if (a === undefined) {
-                added.push(index + 1);
-            } else if (b === undefined) {
-                removed.push(index + 1);
-            } else if (a !== b) {
-                changed.push(index + 1);
-            }
-        }
+    e[`remove${n}`].addEventListener("click", () => resetFile(index));
 
-        return { changed, added, removed };
-    }
-
-    function showPageList(element, pages, emptyMessage) {
-        if (!element) return;
-
-        element.replaceChildren();
-
-        if (!pages.length) {
-            element.textContent = emptyMessage;
-            return;
-        }
-
-        element.textContent = pages.join(", ");
-    }
-
-    function renderComparison(first, second, differencesFound) {
-        if (originalPages) {
-            originalPages.textContent = String(first.pageCount);
-        }
-
-        if (originalSize) {
-            originalSize.textContent = formatSize(first.size);
-        }
-
-        if (modifiedPages) {
-            modifiedPages.textContent = String(second.pageCount);
-        }
-
-        if (modifiedSize) {
-            modifiedSize.textContent = formatSize(second.size);
-        }
-
-        if (pageDifference) {
-            const diff = second.pageCount - first.pageCount;
-
-            pageDifference.textContent =
-                diff > 0 ? `+${diff}` : String(diff);
-        }
-
-        const totalDifferences =
-            differencesFound.changed.length +
-            differencesFound.added.length +
-            differencesFound.removed.length;
-
-        if (summaryText) {
-            summaryText.textContent = totalDifferences
-                ? `The documents have differences across ${totalDifferences} page(s).`
-                : "No text differences were detected between the documents.";
-        }
-
-        showPageList(
-            originalText,
-            differencesFound.removed,
-            "No pages removed."
-        );
-
-        showPageList(
-            modifiedText,
-            differencesFound.added,
-            "No pages added."
-        );
-
-        showPageList(
-            differences,
-            differencesFound.changed,
-            "No changed pages detected."
-        );
-
-        if (result) {
-            result.hidden = false;
-            result.scrollIntoView({
-                behavior: "smooth",
-                block: "nearest"
-            });
-        }
-    }
-
-    async function comparePdfs() {
-        if (isProcessing) return;
-
-        clearError();
-
-        if (!file1 || !file2) {
-            showError("Please select both PDF files.");
-            return;
-        }
-
-        if (file1 === file2) {
-            showError("Please select two different PDF files.");
-            return;
-        }
-
-        isProcessing = true;
-        updateInterface();
-
-        compareButton.dataset.originalText = compareButton.textContent;
-        compareButton.innerHTML =
-            '<span class="loading-spinner"></span> Comparing PDFs...';
-        compareButton.classList.add("loading");
-
-        if (result) result.hidden = true;
-
-        try {
-            setProgress(10, "Reading the original PDF...");
-
-            const first = await extractPdfData(file1, (page, total) => {
-                setProgress(
-                    10 + Math.round((page / total) * 35),
-                    `Reading original PDF: page ${page} of ${total}...`
-                );
-            });
-
-            setProgress(50, "Reading the modified PDF...");
-
-            const second = await extractPdfData(file2, (page, total) => {
-                setProgress(
-                    50 + Math.round((page / total) * 35),
-                    `Reading modified PDF: page ${page} of ${total}...`
-                );
-            });
-
-            setProgress(90, "Comparing document content...");
-
-            const found = comparePageTexts(first, second);
-
-            renderComparison(first, second, found);
-
-            setProgress(100, "Comparison complete.");
-            hideProgress();
-        } catch (error) {
-            console.error("PDF comparison failed:", error);
-
-            showError(
-                error.message ||
-                "Unable to compare these PDFs. Please try again."
-            );
-
-            hideProgress();
-        } finally {
-            isProcessing = false;
-
-            compareButton.classList.remove("loading");
-            compareButton.textContent =
-                compareButton.dataset.originalText || "Compare PDFs";
-
-            updateInterface();
-        }
-    }
-
-    function resetTool() {
-        if (isProcessing) return;
-
-        file1 = null;
-        file2 = null;
-
-        input1.value = "";
-        input2.value = "";
-
-        clearError();
-        hideProgress();
-
-        if (result) result.hidden = true;
-
-        updateInterface();
-    }
-
-    function bindDropZone(zone, input, which) {
-        input.addEventListener("change", event => {
-            setFile(which, event.target.files?.[0]);
-            input.value = "";
-        });
-
-        zone.addEventListener("click", event => {
-            if (event.target.closest("button") || event.target.closest("input")) return;
-            if (!isProcessing) input.click();
-        });
-
-        zone.addEventListener("dragover", event => {
-            event.preventDefault();
-            if (!isProcessing) zone.classList.add("drag-over");
-        });
-
-        zone.addEventListener("dragleave", event => {
-            if (!zone.contains(event.relatedTarget)) {
-                zone.classList.remove("drag-over");
-            }
-        });
-
-        zone.addEventListener("drop", event => {
-            event.preventDefault();
-            zone.classList.remove("drag-over");
-
-            if (!isProcessing) {
-                setFile(which, event.dataTransfer.files?.[0]);
-            }
-        });
-    }
-
-    bindDropZone(dropZone1, input1, 1);
-    bindDropZone(dropZone2, input2, 2);
-
-    remove1?.addEventListener("click", () => {
-        if (isProcessing) return;
-        file1 = null;
-        if (result) result.hidden = true;
-        updateInterface();
+    e[`drop${n}`].addEventListener("dragover", ev => {
+      ev.preventDefault();
+      e[`drop${n}`].classList.add("drag-over");
     });
 
-    remove2?.addEventListener("click", () => {
-        if (isProcessing) return;
-        file2 = null;
-        if (result) result.hidden = true;
-        updateInterface();
+    e[`drop${n}`].addEventListener("dragleave", () =>
+      e[`drop${n}`].classList.remove("drag-over"));
+
+    e[`drop${n}`].addEventListener("drop", ev => {
+      ev.preventDefault();
+      e[`drop${n}`].classList.remove("drag-over");
+      selectFile(index, ev.dataTransfer.files[0]);
     });
+  });
 
-    compareButton.addEventListener("click", comparePdfs);
-    resetButton?.addEventListener("click", resetTool);
-
-    updateInterface();
-}
+  e.button.addEventListener("click", compare);
+  e.reset.addEventListener("click", reset);
+})();
