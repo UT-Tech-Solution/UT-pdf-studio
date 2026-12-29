@@ -1,585 +1,277 @@
 import { PDFDocument } from "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/+esm";
 
-export function initEsign() {
-    const get = id => document.getElementById(id);
+(() => {
+  "use strict";
 
-    const dropZone = get("esignDropZone");
-    const fileInput = get("esignFile");
-    const preview = get("esignFilePreview");
-    const fileName = get("esignFileName");
-    const fileSize = get("esignFileSize");
-    const pageCount = get("esignPageCount");
-    const removeButton = get("esignRemoveBtn");
+  const $ = id => document.getElementById(id);
+  const e = {
+    drop: $("esignDropZone"), file: $("esignFile"),
+    preview: $("esignFilePreview"), name: $("esignFileName"),
+    size: $("esignFileSize"), pages: $("esignPageCount"),
+    remove: $("esignRemoveBtn"), canvas: $("signatureCanvas"),
+    placeholder: $("signaturePlaceholder"), clear: $("esignClearBtn"),
+    status: $("signatureStatus"), targetPage: $("esignTargetPage"),
+    position: $("esignPosition"), sizeOption: $("esignSize"),
+    button: $("esignBtn"), progress: $("esignProgress"),
+    progressText: $("esignProgressText"),
+    progressBar: $("esignProgressBar"), result: $("esignResult"),
+    outputName: $("esignOutputName"), outputSize: $("esignOutputSize"),
+    download: $("esignDownloadBtn"), reset: $("esignResetBtn"),
+    error: $("esignError")
+  };
 
-    const canvas = get("signatureCanvas");
-    const placeholder = get("signaturePlaceholder");
-    const clearSignatureButton = get("esignClearBtn");
-    const signatureStatus = get("signatureStatus");
+  const ctx = e.canvas.getContext("2d");
+  let file = null, url = null, blob = null, filename = "";
+  let drawing = false, hasSignature = false, lastPoint = null;
 
-    const targetPageInput = get("esignTargetPage");
-    const positionInput = get("esignPosition");
-    const sizeInput = get("esignSize");
+  const formatSize = n => n < 1024 ? `${n} B` :
+    n < 1048576 ? `${(n / 1024).toFixed(1)} KB` :
+    `${(n / 1048576).toFixed(2)} MB`;
 
-    const signButton = get("esignBtn");
-    const progress = get("esignProgress");
-    const progressText = get("esignProgressText");
-    const progressBar = get("esignProgressBar");
+  function error(message) {
+    e.error.textContent = message;
+    e.error.hidden = false;
+  }
 
-    const result = get("esignResult");
-    const outputName = get("esignOutputName");
-    const outputSize = get("esignOutputSize");
-    const downloadButton = get("esignDownloadBtn");
-    const resetButton = get("esignResetBtn");
-    const errorBox = get("esignError");
+  function clearError() {
+    e.error.textContent = "";
+    e.error.hidden = true;
+  }
 
-    if (!dropZone || !fileInput || !canvas || !signButton) return;
+  function progress(value, message) {
+    e.progress.hidden = false;
+    e.progressText.textContent = message;
+    e.progressBar.style.width = `${value}%`;
+    e.progressBar.setAttribute("aria-valuenow", value);
+  }
 
-    const context = canvas.getContext("2d");
+  function release() {
+    if (url) URL.revokeObjectURL(url);
+    url = blob = null;
+    filename = "";
+  }
 
-    let selectedFile = null;
-    let outputBlob = null;
-    let outputUrl = null;
-    let isProcessing = false;
-    let isDrawing = false;
-    let hasSignature = false;
-    let lastPoint = null;
+  function clearSignature() {
+    ctx.clearRect(0, 0, e.canvas.width, e.canvas.height);
+    hasSignature = false;
+    drawing = false;
+    lastPoint = null;
+    e.placeholder.hidden = false;
+    e.status.textContent = "No signature added";
+  }
 
-    function formatSize(bytes) {
-        if (bytes < 1024) return `${bytes} Bytes`;
+  function selectFile(f) {
+    clearError();
+    if (!f) return;
 
-        const units = ["KB", "MB", "GB"];
-        let size = bytes / 1024;
-        let index = 0;
-
-        while (size >= 1024 && index < units.length - 1) {
-            size /= 1024;
-            index++;
-        }
-
-        return `${size.toFixed(2)} ${units[index]}`;
+    if (f.type !== "application/pdf" &&
+        !f.name.toLowerCase().endsWith(".pdf")) {
+      error("Please select a valid PDF file.");
+      return;
     }
 
-    function showError(message) {
-        if (!errorBox) return;
-        errorBox.textContent = message;
-        errorBox.hidden = false;
+    if (f.size > 500 * 1024 * 1024) {
+      error("Please choose a PDF smaller than 500 MB.");
+      return;
     }
 
-    function clearError() {
-        if (!errorBox) return;
-        errorBox.textContent = "";
-        errorBox.hidden = true;
+    file = f;
+    e.name.textContent = f.name;
+    e.size.textContent = formatSize(f.size);
+    e.pages.textContent = "PDF selected";
+    e.preview.hidden = false;
+    e.result.hidden = true;
+    e.progress.hidden = true;
+    release();
+  }
+
+  function pointFromEvent(event) {
+    const rect = e.canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * e.canvas.width / rect.width,
+      y: (event.clientY - rect.top) * e.canvas.height / rect.height
+    };
+  }
+
+  function startDrawing(event) {
+    event.preventDefault();
+    drawing = true;
+    lastPoint = pointFromEvent(event);
+
+    try {
+      e.canvas.setPointerCapture(event.pointerId);
+    } catch (_) {}
+
+    ctx.beginPath();
+    ctx.moveTo(lastPoint.x, lastPoint.y);
+  }
+
+  function draw(event) {
+    if (!drawing) return;
+    event.preventDefault();
+
+    const point = pointFromEvent(event);
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#172033";
+
+    ctx.beginPath();
+    ctx.moveTo(lastPoint.x, lastPoint.y);
+    ctx.lineTo(point.x, point.y);
+    ctx.stroke();
+
+    lastPoint = point;
+    hasSignature = true;
+    e.placeholder.hidden = true;
+    e.status.textContent = "Signature captured";
+  }
+
+  function stopDrawing() {
+    drawing = false;
+    lastPoint = null;
+  }
+
+  function signatureDimensions(pageWidth, pageHeight, imageWidth, imageHeight) {
+    const choice = e.sizeOption.value;
+    const maxWidth = choice === "small" ? 110 :
+      choice === "large" ? 240 : 175;
+
+    const scale = Math.min(maxWidth / imageWidth, 75 / imageHeight, 1);
+    return {
+      width: imageWidth * scale,
+      height: imageHeight * scale
+    };
+  }
+
+  function getCoordinates(page, width, height) {
+    const margin = 36;
+    const position = e.position.value;
+
+    let x = margin;
+    let y = margin;
+
+    if (position.includes("right")) x = page.getWidth() - width - margin;
+    if (position.includes("center")) x = (page.getWidth() - width) / 2;
+    if (position.startsWith("top")) y = page.getHeight() - height - margin;
+
+    return { x, y };
+  }
+
+  async function signPDF() {
+    clearError();
+
+    if (!file) return error("Please select a PDF file.");
+    if (!hasSignature) return error("Please draw your signature first.");
+    if (e.button.disabled) return;
+
+    e.button.disabled = true;
+    e.result.hidden = true;
+    release();
+
+    try {
+      progress(10, "Reading your PDF...");
+      const bytes = await file.arrayBuffer();
+      const pdf = await PDFDocument.load(bytes);
+      const pageCount = pdf.getPageCount();
+
+      const pageNumber = Number(e.targetPage.value);
+      if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > pageCount) {
+        throw new Error(`Enter a page number between 1 and ${pageCount}.`);
+      }
+
+      progress(40, "Preparing your signature...");
+      const pngData = e.canvas.toDataURL("image/png");
+      const signature = await pdf.embedPng(pngData);
+
+      const page = pdf.getPage(pageNumber - 1);
+      const dimensions = signatureDimensions(
+        page.getWidth(),
+        page.getHeight(),
+        signature.width,
+        signature.height
+      );
+
+      const coords = getCoordinates(page, dimensions.width, dimensions.height);
+
+      progress(70, "Adding your signature...");
+      page.drawImage(signature, {
+        x: coords.x,
+        y: coords.y,
+        width: dimensions.width,
+        height: dimensions.height
+      });
+
+      progress(90, "Creating your signed PDF...");
+      const output = await pdf.save();
+
+      blob = new Blob([output], { type: "application/pdf" });
+      filename = `${file.name.replace(/\.pdf$/i, "")}-signed.pdf`;
+      url = URL.createObjectURL(blob);
+
+      e.outputName.textContent = filename;
+      e.outputSize.textContent = formatSize(blob.size);
+      progress(100, "Your signed PDF is ready!");
+      e.result.hidden = false;
+
+    } catch (err) {
+      console.error(err);
+      error(err.message || "Unable to sign this PDF. Please try again.");
+    } finally {
+      e.button.disabled = false;
     }
-
-    function setProgress(percent, message) {
-        if (progress) progress.hidden = false;
-        if (progressText) progressText.textContent = message;
-
-        if (progressBar) {
-            progressBar.style.width = `${percent}%`;
-            progressBar.setAttribute("aria-valuenow", String(percent));
-        }
-    }
-
-    function hideProgress() {
-        if (progress) progress.hidden = true;
-        if (progressBar) progressBar.style.width = "0%";
-    }
-
-    function releaseOutput() {
-        if (outputUrl) URL.revokeObjectURL(outputUrl);
-        outputUrl = null;
-        outputBlob = null;
-    }
-
-    function resizeCanvas() {
-        const rect = canvas.getBoundingClientRect();
-
-        if (!rect.width || !rect.height) return;
-
-        const ratio = window.devicePixelRatio || 1;
-
-        const oldCanvas = document.createElement("canvas");
-        oldCanvas.width = canvas.width;
-        oldCanvas.height = canvas.height;
-
-        if (canvas.width && canvas.height) {
-            oldCanvas.getContext("2d").drawImage(canvas, 0, 0);
-        }
-
-        canvas.width = Math.round(rect.width * ratio);
-        canvas.height = Math.round(rect.height * ratio);
-
-        context.setTransform(ratio, 0, 0, ratio, 0, 0);
-        context.lineWidth = 2.2;
-        context.lineCap = "round";
-        context.lineJoin = "round";
-        context.strokeStyle = "#172033";
-
-        if (oldCanvas.width && oldCanvas.height && hasSignature) {
-            context.drawImage(
-                oldCanvas,
-                0,
-                0,
-                oldCanvas.width,
-                oldCanvas.height,
-                0,
-                0,
-                rect.width,
-                rect.height
-            );
-        }
-    }
-
-    function getPointerPosition(event) {
-        const rect = canvas.getBoundingClientRect();
-
-        return {
-            x: event.clientX - rect.left,
-            y: event.clientY - rect.top
-        };
-    }
-
-    function startDrawing(event) {
-        if (isProcessing) return;
-
-        event.preventDefault();
-
-        isDrawing = true;
-        lastPoint = getPointerPosition(event);
-
-        canvas.setPointerCapture?.(event.pointerId);
-
-        context.beginPath();
-        context.moveTo(lastPoint.x, lastPoint.y);
-    }
-
-    function draw(event) {
-        if (!isDrawing || isProcessing) return;
-
-        event.preventDefault();
-
-        const point = getPointerPosition(event);
-
-        context.beginPath();
-        context.moveTo(lastPoint.x, lastPoint.y);
-        context.lineTo(point.x, point.y);
-        context.stroke();
-
-        lastPoint = point;
-        hasSignature = true;
-
-        if (placeholder) placeholder.hidden = true;
-
-        if (signatureStatus) {
-            signatureStatus.textContent = "Signature added";
-        }
-    }
-
-    function stopDrawing(event) {
-        if (!isDrawing) return;
-
-        isDrawing = false;
-        lastPoint = null;
-
-        if (event?.pointerId !== undefined) {
-            try {
-                canvas.releasePointerCapture(event.pointerId);
-            } catch (_) {
-                // Pointer capture may already have been released.
-            }
-        }
-    }
-
-    function clearSignature() {
-        context.clearRect(0, 0, canvas.width, canvas.height);
-
-        hasSignature = false;
-
-        if (placeholder) placeholder.hidden = false;
-
-        if (signatureStatus) {
-            signatureStatus.textContent = "No signature added";
-        }
-    }
-
-    function updateInterface() {
-        if (preview) preview.hidden = !selectedFile;
-
-        if (selectedFile) {
-            if (fileName) fileName.textContent = selectedFile.name;
-            if (fileSize) fileSize.textContent = formatSize(selectedFile.size);
-        }
-
-        if (signButton) {
-            signButton.disabled =
-                !selectedFile || !hasSignature || isProcessing;
-        }
-
-        if (removeButton) removeButton.disabled = isProcessing;
-    }
-
-    async function selectFile(file) {
-        if (!file || isProcessing) return;
-
-        clearError();
-
-        const valid =
-            file.type === "application/pdf" ||
-            /\.pdf$/i.test(file.name);
-
-        if (!valid) {
-            showError("Please select a valid PDF file.");
-            return;
-        }
-
-        if (file.size > 500 * 1024 * 1024) {
-            showError("The PDF file cannot exceed 500 MB.");
-            return;
-        }
-
-        try {
-            const bytes = await file.arrayBuffer();
-
-            const pdf = await PDFDocument.load(bytes, {
-                ignoreEncryption: false
-            });
-
-            selectedFile = file;
-
-            if (pageCount) {
-                pageCount.textContent = `${pdf.getPageCount()} pages`;
-            }
-
-            if (targetPageInput) {
-                targetPageInput.min = "1";
-                targetPageInput.max = String(pdf.getPageCount());
-                targetPageInput.value = "1";
-            }
-
-            releaseOutput();
-
-            if (result) result.hidden = true;
-
-            updateInterface();
-        } catch (error) {
-            console.error("Unable to read PDF:", error);
-            showError(
-                "Unable to open this PDF. It may be damaged or password-protected."
-            );
-        }
-    }
-
-    function setBusy(busy) {
-        isProcessing = busy;
-
-        if (busy) {
-            signButton.dataset.originalText = signButton.textContent;
-            signButton.innerHTML =
-                '<span class="loading-spinner"></span> Adding Signature...';
-        } else if (signButton.dataset.originalText) {
-            signButton.textContent = signButton.dataset.originalText;
-        }
-
-        signButton.classList.toggle("loading", busy);
-
-        fileInput.disabled = busy;
-        if (targetPageInput) targetPageInput.disabled = busy;
-        if (positionInput) positionInput.disabled = busy;
-        if (sizeInput) sizeInput.disabled = busy;
-
-        updateInterface();
-    }
-
-    function getSignatureBlob() {
-        return new Promise((resolve, reject) => {
-            canvas.toBlob(blob => {
-                if (!blob) {
-                    reject(new Error("Unable to create the signature image."));
-                    return;
-                }
-
-                resolve(blob);
-            }, "image/png");
-        });
-    }
-
-    function getSignaturePlacement(page, image, position, scale) {
-        const pageWidth = page.getWidth();
-        const pageHeight = page.getHeight();
-
-        const margin = 35;
-        const width = image.width * scale;
-        const height = image.height * scale;
-
-        let x = (pageWidth - width) / 2;
-        let y = margin;
-
-        switch (position) {
-            case "bottom-left":
-                x = margin;
-                y = margin;
-                break;
-
-            case "bottom-center":
-                x = (pageWidth - width) / 2;
-                y = margin;
-                break;
-
-            case "bottom-right":
-                x = pageWidth - width - margin;
-                y = margin;
-                break;
-
-            case "top-left":
-                x = margin;
-                y = pageHeight - height - margin;
-                break;
-
-            case "top-center":
-                x = (pageWidth - width) / 2;
-                y = pageHeight - height - margin;
-                break;
-
-            case "top-right":
-                x = pageWidth - width - margin;
-                y = pageHeight - height - margin;
-                break;
-        }
-
-        return {
-            x: Math.max(0, x),
-            y: Math.max(0, y),
-            width: Math.min(width, pageWidth),
-            height: Math.min(height, pageHeight)
-        };
-    }
-
-    async function signPdf() {
-        if (isProcessing) return;
-
-        clearError();
-
-        if (!selectedFile) {
-            showError("Please select a PDF file first.");
-            return;
-        }
-
-        if (!hasSignature) {
-            showError("Please draw your signature before continuing.");
-            return;
-        }
-
-        const targetPage = Number(targetPageInput?.value || 1);
-
-        releaseOutput();
-        if (result) result.hidden = true;
-
-        setBusy(true);
-
-        try {
-            setProgress(10, "Opening your PDF...");
-
-            const pdfBytes = await selectedFile.arrayBuffer();
-
-            const pdf = await PDFDocument.load(pdfBytes, {
-                ignoreEncryption: false
-            });
-
-            const totalPages = pdf.getPageCount();
-
-            if (
-                !Number.isInteger(targetPage) ||
-                targetPage < 1 ||
-                targetPage > totalPages
-            ) {
-                throw new Error(
-                    `Please enter a page number between 1 and ${totalPages}.`
-                );
-            }
-
-            setProgress(35, "Preparing your signature...");
-
-            const signatureBlob = await getSignatureBlob();
-            const signatureBytes = await signatureBlob.arrayBuffer();
-
-            const signatureImage = await pdf.embedPng(signatureBytes);
-
-            const selectedSize = sizeInput?.value || "medium";
-
-            const targetWidth =
-                selectedSize === "small" ? 110 :
-                selectedSize === "large" ? 220 :
-                160;
-
-            const scale = targetWidth / signatureImage.width;
-
-            const page = pdf.getPage(targetPage - 1);
-
-            const placement = getSignaturePlacement(
-                page,
-                signatureImage,
-                positionInput?.value || "bottom-right",
-                scale
-            );
-
-            setProgress(65, "Adding your signature...");
-
-            page.drawImage(signatureImage, {
-                ...placement
-            });
-
-            setProgress(85, "Saving your signed PDF...");
-
-            const outputBytes = await pdf.save();
-
-            outputBlob = new Blob(
-                [outputBytes],
-                { type: "application/pdf" }
-            );
-
-            outputUrl = URL.createObjectURL(outputBlob);
-
-            const baseName = selectedFile.name.replace(/\.pdf$/i, "");
-
-            if (outputName) {
-                outputName.textContent = `${baseName}-signed.pdf`;
-            }
-
-            if (outputSize) {
-                outputSize.textContent = formatSize(outputBlob.size);
-            }
-
-            setProgress(100, "Your signed PDF is ready!");
-
-            if (result) {
-                result.hidden = false;
-                result.scrollIntoView({
-                    behavior: "smooth",
-                    block: "nearest"
-                });
-            }
-
-            hideProgress();
-        } catch (error) {
-            console.error("PDF signing failed:", error);
-
-            showError(
-                error.message ||
-                "Unable to add your signature. Please try again."
-            );
-
-            hideProgress();
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    function downloadPdf() {
-        if (!outputBlob || !outputUrl) {
-            showError("Please add your signature before downloading.");
-            return;
-        }
-
-        const link = document.createElement("a");
-        link.href = outputUrl;
-        link.download = outputName?.textContent || "signed.pdf";
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-    }
-
-    function resetTool() {
-        if (isProcessing) return;
-
-        selectedFile = null;
-        releaseOutput();
-        clearError();
-        hideProgress();
-        clearSignature();
-
-        fileInput.value = "";
-        fileInput.disabled = false;
-
-        if (targetPageInput) {
-            targetPageInput.value = "1";
-            targetPageInput.disabled = false;
-        }
-
-        if (positionInput) positionInput.disabled = false;
-        if (sizeInput) sizeInput.disabled = false;
-
-        if (result) result.hidden = true;
-
-        updateInterface();
-    }
-
-    fileInput.addEventListener("change", event => {
-        selectFile(event.target.files?.[0]);
-        fileInput.value = "";
-    });
-
-    dropZone.addEventListener("click", event => {
-        if (event.target.closest("button") || event.target.closest("input")) return;
-        if (!isProcessing) fileInput.click();
-    });
-
-    dropZone.addEventListener("dragover", event => {
-        event.preventDefault();
-        if (!isProcessing) dropZone.classList.add("drag-over");
-    });
-
-    dropZone.addEventListener("dragleave", event => {
-        if (!dropZone.contains(event.relatedTarget)) {
-            dropZone.classList.remove("drag-over");
-        }
-    });
-
-    dropZone.addEventListener("drop", event => {
-        event.preventDefault();
-        dropZone.classList.remove("drag-over");
-        if (!isProcessing) selectFile(event.dataTransfer.files?.[0]);
-    });
-
-    canvas.addEventListener("pointerdown", startDrawing);
-    canvas.addEventListener("pointermove", draw);
-    canvas.addEventListener("pointerup", stopDrawing);
-    canvas.addEventListener("pointercancel", stopDrawing);
-    canvas.addEventListener("pointerleave", stopDrawing);
-
-    canvas.style.touchAction = "none";
-
-    clearSignatureButton?.addEventListener("click", () => {
-        if (isProcessing) return;
-        clearSignature();
-        updateInterface();
-    });
-
-    removeButton?.addEventListener("click", () => {
-        if (isProcessing) return;
-
-        selectedFile = null;
-        releaseOutput();
-        clearError();
-
-        if (result) result.hidden = true;
-
-        updateInterface();
-    });
-
-    signButton.addEventListener("click", signPdf);
-    downloadButton?.addEventListener("click", downloadPdf);
-    resetButton?.addEventListener("click", resetTool);
-
-    if ("ResizeObserver" in window) {
-        const observer = new ResizeObserver(() => resizeCanvas());
-        observer.observe(canvas);
-    } else {
-        window.addEventListener("resize", resizeCanvas);
-    }
-
-    requestAnimationFrame(() => {
-        resizeCanvas();
-        updateInterface();
-    });
-}
+  }
+
+  function download() {
+    if (!url) return error("Your signed PDF is not ready.");
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+  }
+
+  function reset() {
+    file = null;
+    e.file.value = "";
+    e.preview.hidden = true;
+    e.result.hidden = true;
+    e.progress.hidden = true;
+    e.progressBar.style.width = "0%";
+    e.button.disabled = false;
+    e.targetPage.value = "1";
+    clearSignature();
+    clearError();
+    release();
+  }
+
+  e.file.addEventListener("change", ev => selectFile(ev.target.files[0]));
+
+  e.drop.addEventListener("dragover", ev => {
+    ev.preventDefault();
+    e.drop.classList.add("drag-over");
+  });
+
+  e.drop.addEventListener("dragleave", () =>
+    e.drop.classList.remove("drag-over"));
+
+  e.drop.addEventListener("drop", ev => {
+    ev.preventDefault();
+    e.drop.classList.remove("drag-over");
+    selectFile(ev.dataTransfer.files[0]);
+  });
+
+  e.canvas.addEventListener("pointerdown", startDrawing);
+  e.canvas.addEventListener("pointermove", draw);
+  e.canvas.addEventListener("pointerup", stopDrawing);
+  e.canvas.addEventListener("pointercancel", stopDrawing);
+  e.canvas.addEventListener("pointerleave", stopDrawing);
+
+  e.clear.addEventListener("click", clearSignature);
+  e.remove.addEventListener("click", reset);
+  e.button.addEventListener("click", signPDF);
+  e.download.addEventListener("click", download);
+  e.reset.addEventListener("click", reset);
+
+  clearSignature();
+  window.addEventListener("beforeunload", release);
+})();
