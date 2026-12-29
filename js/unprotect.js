@@ -97,10 +97,10 @@ export function initUnprotect() {
     try {
       setProgress(5, "Loading PDF engine...");
 
-      const CDN = "https://jsdelivr.net";
+      const CDN = ["https:/", "cdn.jsdelivr.net", "npm"].join("/");
       const pdfjsLib = await import(`${CDN}/pdfjs-dist@4.4.168/build/pdf.min.mjs`);
       const { PDFDocument } = await import(`${CDN}/pdf-lib@1.17.1/+esm`);
-
+      
       pdfjsLib.GlobalWorkerOptions.workerSrc = `${CDN}/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs`;
 
 
