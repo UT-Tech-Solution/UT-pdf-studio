@@ -5,6 +5,10 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  issues: write
+
 jobs:
   zap_scan:
     runs-on: ubuntu-latest
@@ -17,5 +21,5 @@ jobs:
         uses: zaproxy/action-baseline@v0.12.0
         with:
           target: 'https://ut-tech-solution.github.io/UT-pdf-studio/'
+          allow_issue_writing: false
           fail_action: false
-          
