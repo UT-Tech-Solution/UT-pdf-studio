@@ -143,9 +143,10 @@ export function initCompare() {
 
     try {
       setProgress(5, "Loading comparison engine...");
-      const pdfjsLib = await import("https://jsdelivr.net");
-      pdfjsLib.GlobalWorkerOptions.workerSrc =
-        "https://jsdelivr.net";
+
+      const CDN = ["https:/", "cdn.jsdelivr.net", "npm"].join("/");
+      const pdfjsLib = await import(`${CDN}/pdfjs-dist@4.4.168/build/pdf.min.mjs`);
+      pdfjsLib.GlobalWorkerOptions.workerSrc = `${CDN}/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs`;
 
       const original = await extractPDF(pdfjsLib, files[0], 0);
       const modified = await extractPDF(pdfjsLib, files[1], 1);
