@@ -1,504 +1,255 @@
 import { PDFDocument } from "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/+esm";
 
-export function initSplit() {
-    const get = id => document.getElementById(id);
+(() => {
+  "use strict";
 
-    const dropZone = get("splitDropZone");
-    const fileInput = get("splitFile");
-    const preview = get("splitFilePreview");
-    const fileName = get("splitFileName");
-    const fileSize = get("splitFileSize");
-    const pageCount = get("splitPageCount");
-    const removeButton = get("splitRemoveBtn");
-    const rangesInput = get("splitPageRanges");
-    const splitButton = get("splitBtn");
+  const $ = id => document.getElementById(id);
 
-    const progress = get("splitProgress");
-    const progressText = get("splitProgressText");
-    const progressBar = get("splitProgressBar");
+  const el = {
+    drop: $("splitDropZone"),
+    file: $("splitFile"),
+    preview: $("splitFilePreview"),
+    name: $("splitFileName"),
+    size: $("splitFileSize"),
+    pages: $("splitPageCount"),
+    remove: $("splitRemoveBtn"),
+    ranges: $("splitPageRanges"),
+    button: $("splitBtn"),
+    progress: $("splitProgress"),
+    progressText: $("splitProgressText"),
+    progressBar: $("splitProgressBar"),
+    result: $("splitResult"),
+    outputName: $("splitOutputName"),
+    outputSize: $("splitOutputSize"),
+    download: $("splitDownloadBtn"),
+    reset: $("splitResetBtn"),
+    error: $("splitError")
+  };
 
-    const result = get("splitResult");
-    const outputName = get("splitOutputName");
-    const outputSize = get("splitOutputSize");
-    const downloadButton = get("splitDownloadBtn");
-    const resetButton = get("splitResetBtn");
-    const errorBox = get("splitError");
+  let selectedFile = null;
+  let downloadUrl = null;
+  let outputBlob = null;
+  let outputFilename = "";
 
-    if (!dropZone || !fileInput || !splitButton) {
-        console.warn("PDF Split: Required HTML elements were not found.");
-        return;
+  const formatSize = bytes => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / 1048576).toFixed(2)} MB`;
+  };
+
+  function showError(message) {
+    el.error.textContent = message;
+    el.error.hidden = false;
+  }
+
+  function clearError() {
+    el.error.textContent = "";
+    el.error.hidden = true;
+  }
+
+  function setProgress(percent, message) {
+    el.progress.hidden = false;
+    el.progressText.textContent = message;
+    el.progressBar.style.width = `${percent}%`;
+    el.progressBar.setAttribute("role", "progressbar");
+    el.progressBar.setAttribute("aria-valuemin", "0");
+    el.progressBar.setAttribute("aria-valuemax", "100");
+    el.progressBar.setAttribute("aria-valuenow", String(percent));
+  }
+
+  function releaseDownload() {
+    if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+    downloadUrl = null;
+    outputBlob = null;
+    outputFilename = "";
+  }
+
+  function displayFile(file) {
+    clearError();
+
+    if (!file) return;
+    if (file.type !== "application/pdf" &&
+        !file.name.toLowerCase().endsWith(".pdf")) {
+      showError("Please select a valid PDF file.");
+      el.file.value = "";
+      return;
     }
 
-    const MAX_FILE_SIZE = 500 * 1024 * 1024;
-
-    let selectedFile = null;
-    let selectedPageCount = 0;
-    let outputBlob = null;
-    let outputUrl = null;
-    let isProcessing = false;
-
-    function formatSize(bytes) {
-        if (bytes < 1024) return `${bytes} Bytes`;
-
-        const units = ["KB", "MB", "GB"];
-        let size = bytes / 1024;
-        let index = 0;
-
-        while (size >= 1024 && index < units.length - 1) {
-            size /= 1024;
-            index++;
-        }
-
-        return `${size.toFixed(2)} ${units[index]}`;
+    if (file.size > 500 * 1024 * 1024) {
+      showError("The PDF is too large. Please choose a file under 500 MB.");
+      el.file.value = "";
+      return;
     }
 
-    function showError(message) {
-        if (!errorBox) return;
+    selectedFile = file;
+    el.name.textContent = file.name;
+    el.size.textContent = formatSize(file.size);
+    el.pages.textContent = "PDF selected";
+    el.preview.hidden = false;
+    el.result.hidden = true;
+    el.progress.hidden = true;
+    releaseDownload();
+  }
 
-        errorBox.textContent = message;
-        errorBox.hidden = false;
+  function parsePageRanges(value, totalPages) {
+    const input = value.trim();
+
+    if (!input) {
+      throw new Error("Enter the page numbers or ranges you want to extract.");
     }
 
-    function clearError() {
-        if (!errorBox) return;
+    const pages = new Set();
+    const parts = input.split(",");
 
-        errorBox.textContent = "";
-        errorBox.hidden = true;
+    for (const rawPart of parts) {
+      const part = rawPart.trim();
+
+      if (!part) {
+        throw new Error("Please check the page range format.");
+      }
+
+      const range = part.match(/^(\d+)\s*-\s*(\d+)$/);
+      const single = part.match(/^(\d+)$/);
+
+      if (range) {
+        const start = Number(range[1]);
+        const end = Number(range[2]);
+
+        if (start < 1 || end < 1 || start > end || end > totalPages) {
+          throw new Error(`Invalid page range: ${part}. This PDF has ${totalPages} pages.`);
+        }
+
+        for (let page = start; page <= end; page++) {
+          pages.add(page - 1);
+        }
+      } else if (single) {
+        const page = Number(single[1]);
+
+        if (page < 1 || page > totalPages) {
+          throw new Error(`Page ${page} is outside the document. This PDF has ${totalPages} pages.`);
+        }
+
+        pages.add(page - 1);
+      } else {
+        throw new Error(`Invalid page entry: "${part}". Use formats such as 1, 3-5, 8.`);
+      }
     }
 
-    function setProgress(percent, message) {
-        if (progress) progress.hidden = false;
+    return [...pages].sort((a, b) => a - b);
+  }
 
-        if (progressText) {
-            progressText.textContent = message;
-        }
+  async function splitPDF() {
+    clearError();
 
-        if (progressBar) {
-            progressBar.style.width = `${percent}%`;
-            progressBar.setAttribute("aria-valuenow", String(percent));
-        }
+    if (!selectedFile) {
+      showError("Please select a PDF file first.");
+      return;
     }
 
-    function hideProgress() {
-        if (progress) progress.hidden = true;
+    if (el.button.disabled) return;
 
-        if (progressBar) {
-            progressBar.style.width = "0%";
-            progressBar.setAttribute("aria-valuenow", "0");
-        }
+    el.button.disabled = true;
+    el.result.hidden = true;
+    releaseDownload();
+
+    try {
+      setProgress(10, "Reading your PDF...");
+
+      const sourceBytes = await selectedFile.arrayBuffer();
+      const sourcePDF = await PDFDocument.load(sourceBytes);
+      const totalPages = sourcePDF.getPageCount();
+
+      if (!totalPages) {
+        throw new Error("This PDF does not contain any pages.");
+      }
+
+      const pageIndexes = parsePageRanges(el.ranges.value, totalPages);
+
+      setProgress(35, "Preparing selected pages...");
+
+      const newPDF = await PDFDocument.create();
+      const copiedPages = await newPDF.copyPages(sourcePDF, pageIndexes);
+
+      copiedPages.forEach(page => newPDF.addPage(page));
+
+      setProgress(75, "Creating your new PDF...");
+
+      const pdfBytes = await newPDF.save();
+      outputBlob = new Blob([pdfBytes], { type: "application/pdf" });
+
+      const baseName = selectedFile.name.replace(/\.pdf$/i, "");
+      outputFilename = `${baseName}-pages.pdf`;
+
+      downloadUrl = URL.createObjectURL(outputBlob);
+
+      el.outputName.textContent = outputFilename;
+      el.outputSize.textContent = formatSize(outputBlob.size);
+
+      setProgress(100, "Your selected pages are ready!");
+
+      el.result.hidden = false;
+    } catch (error) {
+      console.error("PDF split error:", error);
+      showError(error.message || "Unable to split this PDF. Please try another file.");
+    } finally {
+      el.button.disabled = false;
+    }
+  }
+
+  function downloadPDF() {
+    if (!downloadUrl || !outputBlob) {
+      showError("Your PDF is not ready. Please split the file again.");
+      return;
     }
 
-    function releaseOutput() {
-        if (outputUrl) {
-            URL.revokeObjectURL(outputUrl);
-            outputUrl = null;
-        }
-
-        outputBlob = null;
-    }
-
-    function updateInterface() {
-        if (preview) {
-            preview.hidden = !selectedFile;
-        }
-
-        if (fileName && selectedFile) {
-            fileName.textContent = selectedFile.name;
-        }
-
-        if (fileSize && selectedFile) {
-            fileSize.textContent = formatSize(selectedFile.size);
-        }
-
-        if (pageCount) {
-            pageCount.textContent = selectedPageCount
-                ? `${selectedPageCount} pages`
-                : "";
-        }
-
-        if (splitButton) {
-            splitButton.disabled =
-                !selectedFile || isProcessing;
-        }
-
-        if (removeButton) {
-            removeButton.disabled = isProcessing;
-        }
-    }
-
-    async function selectFile(file) {
-        if (isProcessing || !file) return;
-
-        clearError();
-
-        const isPdf =
-            file.type === "application/pdf" ||
-            file.name.toLowerCase().endsWith(".pdf");
-
-        if (!isPdf) {
-            showError("Please select a valid PDF file.");
-            return;
-        }
-
-        if (file.size > MAX_FILE_SIZE) {
-            showError("The PDF file cannot exceed 500 MB.");
-            return;
-        }
-
-        releaseOutput();
-
-        if (result) result.hidden = true;
-
-        selectedFile = null;
-        selectedPageCount = 0;
-        updateInterface();
-
-        try {
-            const bytes = await file.arrayBuffer();
-
-            const pdf = await PDFDocument.load(bytes, {
-                ignoreEncryption: false
-            });
-
-            const totalPages = pdf.getPageCount();
-
-            if (totalPages < 1) {
-                throw new Error("This PDF does not contain any pages.");
-            }
-
-            selectedFile = file;
-            selectedPageCount = totalPages;
-
-            if (rangesInput) {
-                rangesInput.placeholder =
-                    `Example: 1, 3-5, 8 (1-${totalPages})`;
-            }
-
-            updateInterface();
-        } catch (error) {
-            console.error("Unable to read PDF:", error);
-
-            selectedFile = null;
-            selectedPageCount = 0;
-            updateInterface();
-
-            showError(
-                error.message ||
-                "Unable to open this PDF. It may be damaged or password-protected."
-            );
-        }
-    }
-
-    function parsePageRanges(value, totalPages) {
-        const input = String(value || "").trim();
-
-        if (!input) {
-            throw new Error(
-                "Please enter the page numbers or ranges you want to extract."
-            );
-        }
-
-        const parts = input.split(",");
-        const pages = [];
-        const seen = new Set();
-
-        for (const rawPart of parts) {
-            const part = rawPart.trim();
-
-            if (!part) {
-                throw new Error("Please check your page range format.");
-            }
-
-            const rangeMatch = part.match(/^(\d+)\s*-\s*(\d+)$/);
-            const singleMatch = part.match(/^(\d+)$/);
-
-            let start;
-            let end;
-
-            if (rangeMatch) {
-                start = Number(rangeMatch[1]);
-                end = Number(rangeMatch[2]);
-            } else if (singleMatch) {
-                start = Number(singleMatch[1]);
-                end = start;
-            } else {
-                throw new Error(
-                    `Invalid page range: "${part}". Use a format such as 1, 3-5, 8.`
-                );
-            }
-
-            if (
-                !Number.isSafeInteger(start) ||
-                !Number.isSafeInteger(end) ||
-                start < 1 ||
-                end < 1
-            ) {
-                throw new Error("Page numbers must be positive whole numbers.");
-            }
-
-            if (start > end) {
-                throw new Error(
-                    `The starting page cannot be greater than the ending page in "${part}".`
-                );
-            }
-
-            if (end > totalPages) {
-                throw new Error(
-                    `Page ${end} is outside this PDF. It contains ${totalPages} pages.`
-                );
-            }
-
-            for (let page = start; page <= end; page++) {
-                if (!seen.has(page)) {
-                    pages.push(page);
-                    seen.add(page);
-                }
-            }
-        }
-
-        return pages;
-    }
-
-    function setBusy(busy) {
-        isProcessing = busy;
-
-        if (splitButton) {
-            splitButton.disabled = busy || !selectedFile;
-            splitButton.classList.toggle("loading", busy);
-
-            if (busy) {
-                splitButton.dataset.originalText =
-                    splitButton.textContent;
-
-                splitButton.innerHTML =
-                    '<span class="loading-spinner"></span> Creating PDF...';
-            } else if (splitButton.dataset.originalText) {
-                splitButton.textContent =
-                    splitButton.dataset.originalText;
-            }
-        }
-
-        if (fileInput) fileInput.disabled = busy;
-        if (rangesInput) rangesInput.disabled = busy;
-
-        updateInterface();
-    }
-
-    async function splitPdf() {
-        if (isProcessing) return;
-
-        clearError();
-
-        if (!selectedFile) {
-            showError("Please select a PDF file first.");
-            return;
-        }
-
-        let selectedPages;
-
-        try {
-            selectedPages = parsePageRanges(
-                rangesInput?.value,
-                selectedPageCount
-            );
-        } catch (error) {
-            showError(error.message);
-            return;
-        }
-
-        releaseOutput();
-
-        if (result) result.hidden = true;
-
-        setBusy(true);
-
-        try {
-            setProgress(10, "Opening your PDF...");
-
-            const bytes = await selectedFile.arrayBuffer();
-
-            const sourcePdf = await PDFDocument.load(bytes, {
-                ignoreEncryption: false
-            });
-
-            const newPdf = await PDFDocument.create();
-
-            setProgress(35, "Selecting your pages...");
-
-            const zeroBasedIndices = selectedPages.map(
-                pageNumber => pageNumber - 1
-            );
-
-            const copiedPages = await newPdf.copyPages(
-                sourcePdf,
-                zeroBasedIndices
-            );
-
-            copiedPages.forEach(page => newPdf.addPage(page));
-
-            setProgress(75, "Preparing your new PDF...");
-
-            const pdfBytes = await newPdf.save();
-
-            outputBlob = new Blob(
-                [pdfBytes],
-                { type: "application/pdf" }
-            );
-
-            outputUrl = URL.createObjectURL(outputBlob);
-
-            const baseName = selectedFile.name.replace(/\.pdf$/i, "");
-            const filename = `${baseName}-pages.pdf`;
-
-            if (outputName) {
-                outputName.textContent = filename;
-            }
-
-            if (outputSize) {
-                outputSize.textContent = formatSize(outputBlob.size);
-            }
-
-            setProgress(100, "Your PDF is ready!");
-
-            if (result) {
-                result.hidden = false;
-                result.scrollIntoView({
-                    behavior: "smooth",
-                    block: "nearest"
-                });
-            }
-
-            hideProgress();
-        } catch (error) {
-            console.error("PDF split failed:", error);
-
-            showError(
-                error.message ||
-                "Unable to split this PDF. Please check the file and try again."
-            );
-
-            hideProgress();
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    function downloadPdf() {
-        if (!outputBlob || !outputUrl) {
-            showError("Please create your PDF before downloading.");
-            return;
-        }
-
-        const link = document.createElement("a");
-        link.href = outputUrl;
-        link.download = outputName?.textContent || "split-pdf.pdf";
-
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-    }
-
-    function resetTool() {
-        if (isProcessing) return;
-
-        selectedFile = null;
-        selectedPageCount = 0;
-
-        releaseOutput();
-        clearError();
-        hideProgress();
-
-        if (fileInput) {
-            fileInput.value = "";
-            fileInput.disabled = false;
-        }
-
-        if (rangesInput) {
-            rangesInput.value = "";
-            rangesInput.disabled = false;
-        }
-
-        if (result) result.hidden = true;
-
-        updateInterface();
-
-        dropZone.scrollIntoView({
-            behavior: "smooth",
-            block: "center"
-        });
-    }
-
-    fileInput.addEventListener("change", event => {
-        const file = event.target.files?.[0];
-
-        if (file) selectFile(file);
-
-        fileInput.value = "";
-    });
-
-    dropZone.addEventListener("click", event => {
-        if (
-            event.target.closest("button") ||
-            event.target.closest("input")
-        ) {
-            return;
-        }
-
-        if (!isProcessing) fileInput.click();
-    });
-
-    dropZone.addEventListener("keydown", event => {
-        if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-
-            if (!isProcessing) fileInput.click();
-        }
-    });
-
-    dropZone.addEventListener("dragover", event => {
-        event.preventDefault();
-
-        if (!isProcessing) {
-            dropZone.classList.add("drag-over");
-        }
-    });
-
-    dropZone.addEventListener("dragleave", event => {
-        if (!dropZone.contains(event.relatedTarget)) {
-            dropZone.classList.remove("drag-over");
-        }
-    });
-
-    dropZone.addEventListener("drop", event => {
-        event.preventDefault();
-        dropZone.classList.remove("drag-over");
-
-        if (!isProcessing) {
-            selectFile(event.dataTransfer.files?.[0]);
-        }
-    });
-
-    removeButton?.addEventListener("click", () => {
-        if (isProcessing) return;
-
-        selectedFile = null;
-        selectedPageCount = 0;
-
-        releaseOutput();
-        clearError();
-
-        if (fileInput) fileInput.value = "";
-        if (rangesInput) rangesInput.value = "";
-        if (result) result.hidden = true;
-
-        updateInterface();
-    });
-
-    splitButton.addEventListener("click", splitPdf);
-
-    downloadButton?.addEventListener("click", downloadPdf);
-
-    resetButton?.addEventListener("click", resetTool);
-
-    updateInterface();
-}
+    const link = document.createElement("a");
+    link.href = downloadUrl;
+    link.download = outputFilename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
+  function resetTool() {
+    selectedFile = null;
+    el.file.value = "";
+    el.ranges.value = "";
+    el.preview.hidden = true;
+    el.result.hidden = true;
+    el.progress.hidden = true;
+    el.progressBar.style.width = "0%";
+    el.button.disabled = false;
+    clearError();
+    releaseDownload();
+  }
+
+  el.file.addEventListener("change", event => {
+    displayFile(event.target.files?.[0]);
+  });
+
+  el.drop.addEventListener("dragover", event => {
+    event.preventDefault();
+    el.drop.classList.add("drag-over");
+  });
+
+  el.drop.addEventListener("dragleave", () => {
+    el.drop.classList.remove("drag-over");
+  });
+
+  el.drop.addEventListener("drop", event => {
+    event.preventDefault();
+    el.drop.classList.remove("drag-over");
+
+    const file = event.dataTransfer.files?.[0];
+    if (!file) return;
+
+    displayFile(file);
+  });
+
+  el.remove.addEventListener("click", resetTool);
+  el.button.addEventListener("click", splitPDF);
+  el.download.addEventListener("click", downloadPDF);
+  el.reset.addEventListener("click", resetTool);
+
+  window.addEventListener("beforeunload", releaseDownload);
+})();
