@@ -790,58 +790,76 @@
     ↑
   </button>
 
-  <!-- Existing application JavaScript -->
-  <script type="module" src="js/main.js"></script>
+    <!-- Unified Navigation & Tab Switcher -->
+    <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            const toggle = document.getElementById("mobileMenuToggle");
+            const nav = document.getElementById("navigation");
+            const closeBtn = document.getElementById("menuClose");
+            const tabs = [...document.querySelectorAll(".tool-tab")];
+            const panels = [...document.querySelectorAll(".tool-panel")];
+            const backToTop = document.getElementById("backToTop");
 
-  <!-- Hamburger menu interaction -->
-  <script>
-    (() => {
-      const toggle = document.getElementById("mobileMenuToggle");
-      const nav = document.getElementById("navigation");
-      const close = document.getElementById("menuClose");
+            function setMenuOpen(open) {
+                if (!nav || !toggle) return;
+                nav.classList.toggle("is-open", open);
+                toggle.setAttribute("aria-expanded", String(open));
+            }
 
-      if (!toggle || !nav) return;
+            if (toggle) {
+                toggle.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    setMenuOpen(!nav.classList.contains("is-open"));
+                });
+            }
 
-      function setMenuOpen(open) {
-        nav.classList.toggle("is-open", open);
+            if (closeBtn) {
+                closeBtn.addEventListener("click", () => setMenuOpen(false));
+            }
 
-        toggle.setAttribute("aria-expanded", String(open));
-        toggle.setAttribute(
-          "aria-label",
-          open ? "Close tools menu" : "Open tools menu"
-        );
-      }
+            function activateTab(tabName) {
+                const selectedTab = tabs.find(t => t.dataset.tab === tabName);
+                const selectedPanel = document.getElementById(`panel-${tabName}`);
+                if (!selectedTab || !selectedPanel) return;
 
-      toggle.addEventListener("click", () => {
-        setMenuOpen(!nav.classList.contains("is-open"));
-      });
+                tabs.forEach(t => {
+                    const isActive = t === selectedTab;
+                    t.classList.toggle("active", isActive);
+                    t.setAttribute("aria-selected", String(isActive));
+                });
 
-      close?.addEventListener("click", () => {
-        setMenuOpen(false);
-      });
+                panels.forEach(p => {
+                    const isActive = p === selectedPanel;
+                    p.classList.toggle("active", isActive);
+                    p.hidden = !isActive;
+                });
 
-      nav.querySelectorAll(".tool-tab").forEach(tab => {
-        tab.addEventListener("click", () => {
-          setMenuOpen(false);
+                setMenuOpen(false);
+                selectedPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+
+            tabs.forEach(tab => {
+                tab.addEventListener("click", (e) => {
+                    e.preventDefault();
+                    activateTab(tab.dataset.tab);
+                });
+            });
+
+            if (backToTop) {
+                backToTop.addEventListener("click", () => {
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                });
+            }
+
+            document.addEventListener("click", (e) => {
+                if (nav && toggle && !nav.contains(e.target) && !toggle.contains(e.target)) {
+                    setMenuOpen(false);
+                }
+            });
         });
-      });
+    </script>
 
-      document.addEventListener("click", event => {
-        if (
-          !nav.contains(event.target) &&
-          !toggle.contains(event.target)
-        ) {
-          setMenuOpen(false);
-        }
-      });
-
-      document.addEventListener("keydown", event => {
-        if (event.key === "Escape") {
-          setMenuOpen(false);
-        }
-      });
-    })();
-  </script>
-
+    <!-- Load PDF Tool Modules -->
+    <script type="module" src="js/main.js"></script>
 </body>
 </html>
