@@ -1,29 +1,39 @@
 import { PDFDocument } from "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/+esm";
 
 export function initMerge() {
-    const get = id => document.getElementById(id);
+    const $ = id => document.getElementById(id);
 
-    const dropZone = get("mergeDropZone");
-    const fileInput = get("mergeFiles");
-    const fileSection = get("mergeFileSection");
-    const fileCount = get("mergeFileCount");
-    const clearAll = get("mergeClearAll");
-    const fileList = get("mergeFileList");
-    const mergeButton = get("mergeBtn");
+    // Exact element IDs from the supplied index.html
+    const dropZone = $("mergeDropZone");
+    const fileInput = $("mergeFiles");
+    const fileSection = $("mergeFileSection");
+    const fileCount = $("mergeFileCount");
+    const clearAllButton = $("mergeClearAll");
+    const fileList = $("mergeFileList");
+    const mergeButton = $("mergeBtn");
 
-    const progress = get("mergeProgress");
-    const progressText = get("mergeProgressText");
-    const progressBar = get("mergeProgressBar");
+    const progress = $("mergeProgress");
+    const progressText = $("mergeProgressText");
+    const progressBar = $("mergeProgressBar");
 
-    const result = get("mergeResult");
-    const outputName = get("mergeOutputName");
-    const outputSize = get("mergeOutputSize");
-    const downloadButton = get("mergeDownloadBtn");
-    const resetButton = get("mergeResetBtn");
-    const errorBox = get("mergeError");
+    const resultCard = $("mergeResult");
+    const outputName = $("mergeOutputName");
+    const outputSize = $("mergeOutputSize");
+    const downloadButton = $("mergeDownloadBtn");
+    const resetButton = $("mergeResetBtn");
+    const errorBox = $("mergeError");
 
-    if (!dropZone || !fileInput || !mergeButton) {
-        console.warn("PDF Merge: Required HTML elements were not found.");
+    if (
+        !dropZone || !fileInput || !fileSection ||
+        !fileCount || !clearAllButton || !fileList ||
+        !mergeButton || !progress || !progressText ||
+        !progressBar || !resultCard || !outputName ||
+        !outputSize || !downloadButton || !resetButton ||
+        !errorBox
+    ) {
+        console.error(
+            "PDF Merge: One or more required HTML elements are missing."
+        );
         return;
     }
 
@@ -31,71 +41,60 @@ export function initMerge() {
     const MAX_TOTAL_SIZE = 500 * 1024 * 1024;
 
     let files = [];
+    let isProcessing = false;
     let outputBlob = null;
     let outputUrl = null;
-    let isProcessing = false;
+
+    const originalButtonText = mergeButton.textContent.trim();
+
+    // --------------------------------------------------
+    // Helpers
+    // --------------------------------------------------
 
     function formatSize(bytes) {
-        if (!Number.isFinite(bytes) || bytes < 0) {
-            return "0 Bytes";
-        }
-
-        if (bytes < 1024) {
-            return `${bytes} Bytes`;
-        }
+        if (bytes < 1024) return `${bytes} Bytes`;
 
         const units = ["KB", "MB", "GB"];
         let size = bytes / 1024;
-        let index = 0;
+        let unitIndex = 0;
 
-        while (size >= 1024 && index < units.length - 1) {
+        while (size >= 1024 && unitIndex < units.length - 1) {
             size /= 1024;
-            index++;
+            unitIndex++;
         }
 
-        return `${size.toFixed(2)} ${units[index]}`;
+        return `${size.toFixed(2)} ${units[unitIndex]}`;
     }
 
     function showError(message) {
-        if (!errorBox) return;
-
         errorBox.textContent = message;
         errorBox.hidden = false;
     }
 
     function clearError() {
-        if (!errorBox) return;
-
         errorBox.textContent = "";
         errorBox.hidden = true;
     }
 
     function setProgress(percent, message) {
-        if (progress) progress.hidden = false;
+        progress.hidden = false;
+        progressText.textContent = message;
 
-        if (progressText) {
-            progressText.textContent = message;
-        }
-
-        if (progressBar) {
-            progressBar.style.width = `${percent}%`;
-            progressBar.setAttribute(
-                "aria-valuenow",
-                String(percent)
-            );
-        }
+        progressBar.style.width = `${percent}%`;
+        progressBar.setAttribute("aria-valuenow", String(percent));
+        progressBar.setAttribute("role", "progressbar");
+        progressBar.setAttribute("aria-valuemin", "0");
+        progressBar.setAttribute("aria-valuemax", "100");
     }
 
     function hideProgress() {
-        if (progress) progress.hidden = true;
-
-        if (progressBar) {
-            progressBar.style.width = "0%";
-            progressBar.setAttribute("aria-valuenow", "0");
-        }
+        progress.hidden = true;
+        progressText.textContent = "Preparing your files...";
+        progressBar.style.width = "0%";
+        progressBar.setAttribute("aria-valuenow", "0");
     }
 
-    function releaseOutputUrl() {
+    function releaseOutput() {
         if (outputUrl) {
             URL.revokeObjectURL(outputUrl);
             outputUrl = null;
@@ -104,68 +103,87 @@ export function initMerge() {
         outputBlob = null;
     }
 
-    function updateInterface() {
-        const total = files.length;
+    function setBusy(busy) {
+        isProcessing = busy;
 
-        if (fileSection) {
-            fileSection.hidden = total === 0;
+        mergeButton.disabled = busy || files.length < 2;
+        clearAllButton.disabled = busy;
+        fileInput.disabled = busy;
+
+        mergeButton.classList.toggle("loading", busy);
+
+        if (busy) {
+            mergeButton.innerHTML =
+                '<span class="loading-spinner"></span> Merging PDFs...';
+        } else {
+            mergeButton.textContent = originalButtonText;
         }
 
-        if (fileCount) {
-            fileCount.textContent =
-                `${total} ${total === 1 ? "PDF file" : "PDF files"}`;
-        }
+        renderFileList();
+    }
 
-        if (clearAll) {
-            clearAll.disabled = total === 0 || isProcessing;
-        }
+    // --------------------------------------------------
+    // File list and interface
+    // --------------------------------------------------
 
-        if (mergeButton) {
-            mergeButton.disabled = total < 2 || isProcessing;
-        }
+    function renderFileList() {
+        fileCount.textContent = String(files.length);
+        fileSection.hidden = files.length === 0;
 
-        if (fileList) {
-            fileList.replaceChildren();
+        clearAllButton.disabled = isProcessing || files.length === 0;
+        mergeButton.disabled = isProcessing || files.length < 2;
 
-            files.forEach((file, index) => {
-                const item = document.createElement("div");
-                item.className = "file-list-item";
+        fileList.replaceChildren();
 
-                const details = document.createElement("div");
-                details.className = "file-list-details";
+        files.forEach((file, index) => {
+            const item = document.createElement("div");
+            item.className = "file-list-item";
 
-                const name = document.createElement("span");
-                name.className = "file-name";
-                name.textContent = file.name;
+            const details = document.createElement("div");
+            details.className = "file-list-details";
 
-                const size = document.createElement("span");
-                size.className = "file-size";
-                size.textContent = formatSize(file.size);
+            const name = document.createElement("span");
+            name.className = "file-name";
+            name.textContent = file.name;
+            name.title = file.name;
 
-                details.append(name, size);
+            const size = document.createElement("span");
+            size.className = "file-size";
+            size.textContent = formatSize(file.size);
 
-                const remove = document.createElement("button");
-                remove.type = "button";
-                remove.className = "file-remove-btn";
-                remove.textContent = "Remove";
-                remove.setAttribute(
-                    "aria-label",
-                    `Remove ${file.name}`
-                );
-                remove.disabled = isProcessing;
+            details.append(name, size);
 
-                remove.addEventListener("click", () => {
-                    if (isProcessing) return;
+            const removeButton = document.createElement("button");
+            removeButton.type = "button";
+            removeButton.className = "file-remove-btn";
+            removeButton.textContent = "Remove";
+            removeButton.disabled = isProcessing;
+            removeButton.setAttribute(
+                "aria-label",
+                `Remove ${file.name}`
+            );
 
-                    files.splice(index, 1);
-                    updateInterface();
-                    clearError();
-                });
+            removeButton.addEventListener("click", () => {
+                if (isProcessing) return;
 
-                item.append(details, remove);
-                fileList.appendChild(item);
+                files.splice(index, 1);
+                clearError();
+                releaseOutput();
+
+                resultCard.hidden = true;
+                renderFileList();
             });
-        }
+
+            item.append(details, removeButton);
+            fileList.appendChild(item);
+        });
+    }
+
+    function isPdf(file) {
+        return (
+            file.type === "application/pdf" ||
+            /\.pdf$/i.test(file.name)
+        );
     }
 
     function addFiles(selectedFiles) {
@@ -174,73 +192,62 @@ export function initMerge() {
         clearError();
 
         const incoming = Array.from(selectedFiles || []);
-        const validFiles = incoming.filter(file => {
-            const isPdf =
-                file.type === "application/pdf" ||
-                file.name.toLowerCase().endsWith(".pdf");
 
-            if (!isPdf) {
+        if (!incoming.length) return;
+
+        let addedCount = 0;
+
+        for (const file of incoming) {
+            if (!isPdf(file)) {
                 showError(
-                    `${file.name} is not a PDF file. Only PDF files can be merged.`
+                    `"${file.name}" is not a PDF file. Please select PDF files only.`
                 );
-                return false;
+                continue;
             }
 
-            return true;
-        });
+            if (file.size === 0) {
+                showError(`"${file.name}" is empty.`);
+                continue;
+            }
 
-        for (const file of validFiles) {
             if (files.length >= MAX_FILES) {
-                showError(`You can merge up to ${MAX_FILES} PDF files.`);
+                showError(`You can merge a maximum of ${MAX_FILES} PDF files.`);
                 break;
             }
 
-            const alreadyAdded = files.some(existing =>
+            const duplicate = files.some(existing =>
                 existing.name === file.name &&
                 existing.size === file.size &&
                 existing.lastModified === file.lastModified
             );
 
-            if (alreadyAdded) continue;
+            if (duplicate) continue;
 
-            const currentSize = files.reduce(
-                (total, item) => total + item.size,
+            const currentTotal = files.reduce(
+                (total, existing) => total + existing.size,
                 0
             );
 
-            if (currentSize + file.size > MAX_TOTAL_SIZE) {
-                showError("The total upload size cannot exceed 500 MB.");
+            if (currentTotal + file.size > MAX_TOTAL_SIZE) {
+                showError("The combined file size cannot exceed 500 MB.");
                 break;
             }
 
             files.push(file);
+            addedCount++;
         }
 
-        updateInterface();
-    }
-
-    function setBusy(busy) {
-        isProcessing = busy;
-
-        if (mergeButton) {
-            mergeButton.disabled = busy || files.length < 2;
-            mergeButton.classList.toggle("loading", busy);
-
-            if (busy) {
-                mergeButton.dataset.originalText =
-                    mergeButton.textContent;
-                mergeButton.innerHTML =
-                    '<span class="loading-spinner"></span> Merging PDFs...';
-            } else if (mergeButton.dataset.originalText) {
-                mergeButton.textContent =
-                    mergeButton.dataset.originalText;
-            }
+        if (addedCount > 0) {
+            releaseOutput();
+            resultCard.hidden = true;
         }
 
-        if (fileInput) fileInput.disabled = busy;
-
-        updateInterface();
+        renderFileList();
     }
+
+    // --------------------------------------------------
+    // Merge PDFs
+    // --------------------------------------------------
 
     async function mergePdfs() {
         if (isProcessing) return;
@@ -252,34 +259,38 @@ export function initMerge() {
             return;
         }
 
-        releaseOutputUrl();
-
-        if (result) result.hidden = true;
+        releaseOutput();
+        resultCard.hidden = true;
 
         setBusy(true);
+        setProgress(0, "Preparing your PDF files...");
 
         try {
             const mergedPdf = await PDFDocument.create();
 
+            let totalPages = 0;
+
             for (let index = 0; index < files.length; index++) {
                 const file = files[index];
 
-                setProgress(
-                    Math.round((index / files.length) * 85),
-                    `Reading PDF ${index + 1} of ${files.length}...`
+                const readPercent = Math.round(
+                    (index / files.length) * 75
                 );
 
-                const bytes = await file.arrayBuffer();
+                setProgress(
+                    readPercent,
+                    `Reading file ${index + 1} of ${files.length}: ${file.name}`
+                );
+
+                const fileBytes = await file.arrayBuffer();
 
                 let sourcePdf;
 
                 try {
-                    sourcePdf = await PDFDocument.load(bytes, {
-                        ignoreEncryption: false
-                    });
+                    sourcePdf = await PDFDocument.load(fileBytes);
                 } catch (error) {
                     throw new Error(
-                        `Unable to open "${file.name}". It may be password-protected or damaged.`
+                        `Unable to open "${file.name}". The PDF may be damaged, password-protected, or unsupported.`
                     );
                 }
 
@@ -299,9 +310,15 @@ export function initMerge() {
                 copiedPages.forEach(page => {
                     mergedPdf.addPage(page);
                 });
+
+                totalPages += copiedPages.length;
             }
 
-            setProgress(92, "Preparing your merged PDF...");
+            if (totalPages === 0) {
+                throw new Error("No PDF pages were found to merge.");
+            }
+
+            setProgress(85, "Creating your merged PDF...");
 
             const mergedBytes = await mergedPdf.save();
 
@@ -310,51 +327,46 @@ export function initMerge() {
                 { type: "application/pdf" }
             );
 
-            const date = new Date();
-            const timestamp = [
-                date.getFullYear(),
-                String(date.getMonth() + 1).padStart(2, "0"),
-                String(date.getDate()).padStart(2, "0"),
-                String(date.getHours()).padStart(2, "0"),
-                String(date.getMinutes()).padStart(2, "0")
-            ].join("");
+            outputUrl = URL.createObjectURL(outputBlob);
+
+            const timestamp = new Date()
+                .toISOString()
+                .replace(/[:.]/g, "-");
 
             const filename = `merged-pdf-${timestamp}.pdf`;
 
-            outputUrl = URL.createObjectURL(outputBlob);
+            outputName.textContent = filename;
+            outputSize.textContent = formatSize(outputBlob.size);
 
-            if (outputName) {
-                outputName.textContent = filename;
-            }
+            setProgress(100, "Your PDF is ready for download!");
 
-            if (outputSize) {
-                outputSize.textContent = formatSize(outputBlob.size);
-            }
+            // Display the exact result card from the supplied HTML.
+            resultCard.hidden = false;
 
-            setProgress(100, "Your merged PDF is ready!");
+            resultCard.scrollIntoView({
+                behavior: "smooth",
+                block: "nearest"
+            });
 
-            if (result) {
-                result.hidden = false;
-                result.scrollIntoView({
-                    behavior: "smooth",
-                    block: "nearest"
-                });
-            }
-
-            hideProgress();
         } catch (error) {
-            console.error("PDF merge failed:", error);
+            console.error("PDF Merge Error:", error);
+
+            releaseOutput();
 
             showError(
                 error.message ||
                 "Something went wrong while merging your PDFs. Please try again."
             );
 
-            hideProgress();
         } finally {
+            hideProgress();
             setBusy(false);
         }
     }
+
+    // --------------------------------------------------
+    // Download
+    // --------------------------------------------------
 
     function downloadMergedPdf() {
         if (!outputBlob || !outputUrl) {
@@ -363,30 +375,40 @@ export function initMerge() {
         }
 
         const link = document.createElement("a");
+
         link.href = outputUrl;
-        link.download = outputName?.textContent || "merged-pdf.pdf";
+        link.download = outputName.textContent || "merged-pdf.pdf";
 
         document.body.appendChild(link);
         link.click();
         link.remove();
     }
 
+    // --------------------------------------------------
+    // Reset / Process another file
+    // --------------------------------------------------
+
     function resetTool() {
         if (isProcessing) return;
 
         files = [];
-        releaseOutputUrl();
+
+        releaseOutput();
         clearError();
         hideProgress();
 
-        if (fileInput) {
-            fileInput.value = "";
-            fileInput.disabled = false;
-        }
+        fileInput.value = "";
+        fileInput.disabled = false;
 
-        if (result) result.hidden = true;
+        outputName.textContent = "";
+        outputSize.textContent = "";
 
-        updateInterface();
+        resultCard.hidden = true;
+
+        mergeButton.textContent = originalButtonText;
+        mergeButton.classList.remove("loading");
+
+        renderFileList();
 
         dropZone.scrollIntoView({
             behavior: "smooth",
@@ -394,8 +416,14 @@ export function initMerge() {
         });
     }
 
+    // --------------------------------------------------
+    // Upload events
+    // --------------------------------------------------
+
     fileInput.addEventListener("change", event => {
         addFiles(event.target.files);
+
+        // Allows selecting the same file again later.
         fileInput.value = "";
     });
 
@@ -407,17 +435,18 @@ export function initMerge() {
             return;
         }
 
-        if (!isProcessing) fileInput.click();
+        if (!isProcessing) {
+            fileInput.click();
+        }
     });
 
     dropZone.addEventListener("keydown", event => {
-        if (
-            event.key === "Enter" ||
-            event.key === " "
-        ) {
+        if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
 
-            if (!isProcessing) fileInput.click();
+            if (!isProcessing) {
+                fileInput.click();
+            }
         }
     });
 
@@ -444,22 +473,38 @@ export function initMerge() {
         }
     });
 
-    clearAll?.addEventListener("click", () => {
+    // --------------------------------------------------
+    // Button events
+    // --------------------------------------------------
+
+    clearAllButton.addEventListener("click", () => {
         if (isProcessing) return;
 
         files = [];
+
+        releaseOutput();
         clearError();
-        updateInterface();
+
+        resultCard.hidden = true;
+
+        renderFileList();
     });
 
     mergeButton.addEventListener("click", mergePdfs);
 
-    downloadButton?.addEventListener(
+    downloadButton.addEventListener(
         "click",
         downloadMergedPdf
     );
 
-    resetButton?.addEventListener("click", resetTool);
+    resetButton.addEventListener(
+        "click",
+        resetTool
+    );
 
-    updateInterface();
+    // Initial state
+    renderFileList();
+    hideProgress();
+    clearError();
+    resultCard.hidden = true;
 }
