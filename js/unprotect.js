@@ -97,11 +97,12 @@ export function initUnprotect() {
     try {
       setProgress(5, "Loading PDF engine...");
 
-      const pdfjsLib = await import("https://jsdelivr.net");
-      const { PDFDocument } = await import("https://jsdelivr.net");
+      const CDN = "https://cdn.jsdelivr.net/npm";
+      const pdfjsMod = await import(`${CDN}/pdfjs-dist@3.11.174/+esm`);
+      const pdfjsLib = pdfjsMod.default || pdfjsMod;
+      const { PDFDocument } = await import(`${CDN}/pdf-lib@1.17.1/+esm`);
 
-      pdfjsLib.GlobalWorkerOptions.workerSrc =
-        "https://jsdelivr.net";
+      pdfjsLib.GlobalWorkerOptions.workerSrc = `${CDN}/pdfjs-dist@3.11.174/build/pdf.worker.min.js`;
 
       setProgress(15, "Opening your protected PDF...");
       const bytes = new Uint8Array(await file.arrayBuffer());
