@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#FFE4E6">
+  <meta name="description" content="Fast, simple and secure PDF tools by UT Tech Solution. Merge, split, convert, protect, unlock, compare and sign PDF files for free.">
+  <title>All-in-One PDF Studio | UT Tech Solution</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+  <!-- ================= HEADER ================= -->
+  <header class="site-header">
+    <div class="header-inner">
+
+      <a href="#" class="brand" aria-label="UT Tech Solution Home">
+        <span class="brand-logo">UT</span>
+        <span class="brand-name">UT Tech Solution</span>
+      </a>
+
+      <button
+        class="mobile-menu-toggle"
+        id="mobileMenuToggle"
+        type="button"
+        aria-label="Open tools menu"
+        aria-expanded="false"
+        aria-controls="navigation">
+        ☰
+      </button>
+
+      <nav class="main-navigation" id="navigation" aria-label="PDF tools menu">
+        <div class="navigation-heading">Explore PDF Tools</div>
+
+        <button class="menu-close" id="menuClose" type="button" aria-label="Close menu">×</button>
+
+        <button class="tool-tab active" id="tab-merge" data-tab="merge" aria-controls="panel-merge" aria-selected="true" type="button">
+          <span>📑</span> Merge PDF
+        </button>
+
+        <button class="tool-tab" id="tab-split" data-tab="split" aria-controls="panel-split" aria-selected="false" type="button">
+          <span>✂️</span> Split PDF
+        </button>
+
+        <button class="tool-tab" id="tab-image" data-tab="image" aria-controls="panel-image" aria-selected="false" type="button">
+          <span>🖼️</span> Image to PDF
+        </button>
+
+        <button class="tool-tab" id="tab-protect" data-tab="protect" aria-controls="panel-protect" aria-selected="false" type="button">
+          <span>🔒</span> Protect PDF
+        </button>
+
+        <button class="tool-tab" id="tab-unprotect" data-tab="unprotect" aria-controls="panel-unprotect" aria-selected="false" type="button">
+          <span>🔓</span> Unprotect PDF
+        </button>
+
+        <button class="tool-tab" id="tab-compare" data-tab="compare" aria-controls="panel-compare" aria-selected="false" type="button">
+          <span>⚖️</span> Compare PDF
+        </button>
+
+        <button class="tool-tab" id="tab-esign" data-tab="esign" aria-controls="panel-esign" aria-selected="false" type="button">
+          <span>✍️</span> eSign PDF
+        </button>
+
+        <button class="tool-tab" id="tab-tips" data-tab="tips" aria-controls="panel-tips" aria-selected="false" type="button">
+          <span>💡</span> PDF Pro Tips
+        </button>
+      </nav>
+
+    </div>
+  </header>
+
+  <!-- ================= HERO ================= -->
+  <section class="hero-section">
+    <div class="hero-content">
+
+      <div class="hero-eyebrow">Welcome to UT Tech Solution</div>
+
+      <h1>Fast, Simple &amp; Secure PDF Tools</h1>
+
+      <p>
+        Merge, split, convert, lock, unlock, compare, and sign your PDF files
+        in seconds—all in one place.
+      </p>
+
+      <div class="hero-highlights">
+        <span>✓ Super Fast</span>
+        <span>✓ Easy to Use</span>
+        <span>✓ 100% Free</span>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ================= MAIN WORKSPACE ================= -->
+  <main class="workspace-section" id="toolWorkspace">
+
+    <div class="workspace-heading">
+      <h2>Your PDF Workspace</h2>
+      <p>Choose a tool from the menu and get started.</p>
+    </div>
+
+    <!-- Kept for compatibility with existing JavaScript -->
+    <div class="tabs-container" id="tabsContainer"></div>
+
+    <div class="tool-panels">
+
+      <!-- ================= MERGE PDF ================= -->
+      <section class="tool-panel active" id="panel-merge" role="tabpanel" aria-labelledby="tab-merge">
+
+        <h3>Merge PDF Files</h3>
+        <p>Bring multiple PDF files together into one organised document.</p>
+
+        <div class="upload-zone" id="mergeDropZone">
+          <div class="upload-icon">📄</div>
+          <h4>Select PDF files to merge</h4>
+          <p>Choose multiple PDF files from your device.</p>
+          <input type="file" id="mergeFiles" accept=".pdf,application/pdf" multiple>
+        </div>
+
+        <div class="file-section" id="mergeFileSection" hidden>
+          <div class="file-section-heading">
+            <h4>Selected Files (<span id="mergeFileCount">0</span>)</h4>
+            <button type="button" class="clear-btn" id="mergeClearAll">Clear All</button>
+          </div>
+          <div class="file-list" id="mergeFileList"></div>
+        </div>
+
+        <div class="button-row">
+          <button type="button" class="primary-btn" id="mergeBtn">
+            Merge PDF Files
+          </button>
+        </div>
+
+        <div class="progress-container" id="mergeProgress" hidden>
+          <p id="mergeProgressText">Preparing your files...</p>
+          <div class="progress-track">
+            <div class="progress-bar" id="mergeProgressBar"></div>
+          </div>
+        </div>
+
+        <div class="result-card" id="mergeResult" hidden>
+          <h4>✓ Your File is Ready!</h4>
+          <p>Your PDF files have been successfully combined.</p>
+          <div class="result-details">
+            <p><strong>File:</strong> <span id="mergeOutputName"></span></p>
+            <p><strong>Size:</strong> <span id="mergeOutputSize"></span></p>
+          </div>
+          <div class="button-row">
+            <button type="button" class="primary-btn download-btn" id="mergeDownloadBtn">
+              Download PDF Now
+            </button>
+            <button type="button" class="secondary-btn" id="mergeResetBtn">
+              Process Another File
+            </button>
+          </div>
+        </div>
+
+        <div class="error-message" id="mergeError" hidden></div>
+
+      </section>
+
+      <!-- ================= SPLIT PDF ================= -->
+      <section class="tool-panel" id="panel-split" role="tabpanel" aria-labelledby="tab-split" hidden>
+
+        <h3>Split PDF Files</h3>
+        <p>Choose the pages you need and create a separate PDF file.</p>
+
+        <div class="upload-zone" id="splitDropZone">
+          <div class="upload-icon">✂️</div>
+          <h4>Select a PDF file</h4>
+          <p>Choose the document you want to split.</p>
+          <input type="file" id="splitFile" accept=".pdf,application/pdf">
+        </div>
+
+        <div class="file-preview" id="splitFilePreview" hidden>
+          <div class="file-preview-card">
+            <div class="file-icon">PDF</div>
+            <div>
+              <strong id="splitFileName"></strong>
+              <small>
+                <span id="splitFileSize"></span> ·
+                <span id="splitPageCount"></span>
+              </small>
+            </div>
+            <button type="button" class="remove-btn" id="splitRemoveBtn">Remove</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="splitPageRanges">Pages to extract</label>
+          <input
+            type="text"
+            id="splitPageRanges"
+            placeholder="Example: 1, 3-5, 8">
+          <small class="text-muted">
+            Enter page numbers or ranges separated by commas.
+          </small>
+        </div>
+
+        <div class="button-row">
+          <button type="button" class="primary-btn" id="splitBtn">
+            Split PDF
+          </button>
+        </div>
+
+        <div class="progress-container" id="splitProgress" hidden>
+          <p id="splitProgressText">Preparing your PDF...</p>
+          <div class="progress-track">
+            <div class="progress-bar" id="splitProgressBar"></div>
+          </div>
+        </div>
+
+        <div class="result-card" id="splitResult" hidden>
+          <h4>✓ Your File is Ready!</h4>
+          <p>Your selected pages are ready as a new PDF.</p>
+          <div class="result-details">
+            <p><strong>File:</strong> <span id="splitOutputName"></span></p>
+            <p><strong>Size:</strong> <span id="splitOutputSize"></span></p>
+          </div>
+          <div class="button-row">
+            <button type="button" class="primary-btn download-btn" id="splitDownloadBtn">
+              Download PDF Now
+            </button>
+            <button type="button" class="secondary-btn" id="splitResetBtn">
+              Process Another File
+            </button>
+          </div>
+        </div>
+
+        <div class="error-message" id="splitError" hidden></div>
+
+      </section>
+
+      <!-- ================= IMAGE TO PDF ================= -->
+      <section class="tool-panel" id="panel-image" role="tabpanel" aria-labelledby="tab-image" hidden>
+
+        <h3>Convert Images to PDF</h3>
+        <p>Turn your pictures into a neat PDF document in just a few steps.</p>
+
+        <div class="upload-zone" id="imageDropZone">
+          <div class="upload-icon">🖼️</div>
+          <h4>Select your images</h4>
+          <p>Choose JPG, JPEG or PNG images.</p>
+          <input
+            type="file"
+            id="imageFiles"
+            accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+            multiple>
+        </div>
+
+        <div class="preview-section" id="imagePreviewSection" hidden>
+          <div class="file-section-heading">
+            <h4>Selected Images (<span id="imageFileCount">0</span>)</h4>
+            <button type="button" class="clear-btn" id="imageClearAll">Clear All</button>
+          </div>
+          <div class="image-preview-grid" id="imagePreviewGrid"></div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="imagePageSize">PDF Page Size</label>
+            <select id="imagePageSize">
+              <option value="a4">A4</option>
+              <option value="letter">US Letter</option>
+              <option value="fit">Fit to Image</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="imageOrientation">Page Orientation</label>
+            <select id="imageOrientation">
+              <option value="auto">Automatic</option>
+              <option value="portrait">Portrait</option>
+              <option value="landscape">Landscape</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="imageMargin">Page Margin</label>
+          <select id="imageMargin">
+            <option value="0">No Margin</option>
+            <option value="20">Small</option>
+            <option value="40" selected>Medium</option>
+            <option value="60">Large</option>
+          </select>
+        </div>
+
+        <div class="button-row">
+          <button type="button" class="primary-btn" id="imageConvertBtn">
+            Convert Images to PDF
+          </button>
+        </div>
+
+        <div class="progress-container" id="imageProgress" hidden>
+          <p id="imageProgressText">Creating your PDF...</p>
+          <div class="progress-track">
+            <div class="progress-bar" id="imageProgressBar"></div>
+          </div>
+        </div>
+
+        <div class="result-card" id="imageResult" hidden>
+          <h4>✓ Your File is Ready!</h4>
+          <p>Your images have been converted into a PDF.</p>
+          <div class="result-details">
+            <p><strong>File:</strong> <span id="imageOutputName"></span></p>
+            <p><strong>Size:</strong> <span id="imageOutputSize"></span></p>
+          </div>
+          <div class="button-row">
+            <button type="button" class="primary-btn download-btn" id="imageDownloadBtn">
+              Download PDF Now
+            </button>
+            <button type="button" class="secondary-btn" id="imageResetBtn">
+              Process Another File
+            </button>
+          </div>
+        </div>
+
+        <div class="error-message" id="imageError" hidden></div>
+
+      </section>
+
+      <!-- Part 2 continues inside .tool-panels -->
+            <!-- ================= PROTECT PDF ================= -->
+      <section class="tool-panel" id="panel-protect" role="tabpanel" aria-labelledby="tab-protect" hidden>
+
+        <h3>Protect PDF with Password</h3>
+        <p>Add a password to help keep your PDF document private.</p>
+
+        <div class="upload-zone" id="protectDropZone">
+          <div class="upload-icon">🔒</div>
+          <h4>Select a PDF file</h4>
+          <p>Choose the PDF you want to protect.</p>
+          <input type="file" id="protectFile" accept=".pdf,application/pdf">
+        </div>
+
+        <div class="file-preview" id="protectFilePreview" hidden>
+          <div class="file-preview-card">
+            <div class="file-icon">PDF</div>
+            <div>
+              <strong id="protectFileName"></strong>
+              <small id="protectFileSize"></small>
+            </div>
+            <button type="button" class="remove-btn" id="protectRemoveBtn">Remove</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="protectPassword">Create a Password</label>
+          <div class="password-field">
+            <input
+              type="password"
+              id="protectPassword"
+              placeholder="Enter a password"
+              autocomplete="new-password">
+            <button type="button" class="password-toggle" id="protectTogglePassword" aria-label="Show password">
+              Show
+            </button>
+          </div>
+        </div>
+
+        <div class="password-strength" id="protectPasswordStrength">
+          <small id="protectStrengthLabel">Password strength</small>
+          <div class="strength-track">
+            <div class="strength-bar" id="protectStrengthBar"></div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="protectConfirmPassword">Confirm Password</label>
+          <div class="password-field">
+            <input
+              type="password"
+              id="protectConfirmPassword"
+              placeholder="Enter your password again"
+              autocomplete="new-password">
+            <button type="button" class="password-toggle" id="protectToggleConfirm" aria-label="Show confirm password">
+              Show
+            </button>
+          </div>
+        </div>
+
+        <div class="button-row">
+          <button type="button" class="primary-btn" id="protectBtn">
+            Protect PDF
+          </button>
+        </div>
+
+        <div class="progress-container" id="protectProgress" hidden>
+          <p id="protectProgressText">Protecting your PDF...</p>
+          <div class="progress-track">
+            <div class="progress-bar" id="protectProgressBar"></div>
+          </div>
+        </div>
+
+        <div class="result-card" id="protectResult" hidden>
+          <h4>✓ Your File is Ready!</h4>
+          <p>Your password-protected PDF is ready.</p>
+          <div class="result-details">
+            <p><strong>File:</strong> <span id="protectOutputName"></span></p>
+            <p><strong>Size:</strong> <span id="protectOutputSize"></span></p>
+          </div>
+          <div class="button-row">
+            <button type="button" class="primary-btn download-btn" id="protectDownloadBtn">
+              Download PDF Now
+            </button>
+            <button type="button" class="secondary-btn" id="protectResetBtn">
+              Process Another File
+            </button>
+          </div>
+        </div>
+
+        <div class="error-message" id="protectError" hidden></div>
+
+      </section>
+
+      <!-- ================= UNPROTECT PDF ================= -->
+      <section class="tool-panel" id="panel-unprotect" role="tabpanel" aria-labelledby="tab-unprotect" hidden>
+
+        <h3>Unlock PDF</h3>
+        <p>Remove password protection from a PDF when you know its current password.</p>
+
+        <div class="upload-zone" id="unprotectDropZone">
+          <div class="upload-icon">🔓</div>
+          <h4>Select a protected PDF</h4>
+          <p>Choose the PDF you want to unlock.</p>
+          <input type="file" id="unprotectFile" accept=".pdf,application/pdf">
+        </div>
+
+        <div class="file-preview" id="unprotectFilePreview" hidden>
+          <div class="file-preview-card">
+            <div class="file-icon">PDF</div>
+            <div>
+              <strong id="unprotectFileName"></strong>
+              <small id="unprotectFileSize"></small>
+            </div>
+            <button type="button" class="remove-btn" id="unprotectRemoveBtn">Remove</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="unprotectPassword">Current PDF Password</label>
+          <div class="password-field">
+            <input
+              type="password"
+              id="unprotectPassword"
+              placeholder="Enter the PDF password"
+              autocomplete="current-password">
+            <button type="button" class="password-toggle" id="unprotectTogglePassword" aria-label="Show password">
+              Show
+            </button>
+          </div>
+        </div>
+
+        <div class="button-row">
+          <button type="button" class="primary-btn" id="unprotectBtn">
+            Unlock PDF
+          </button>
+        </div>
+
+        <div class="progress-container" id="unprotectProgress" hidden>
+          <p id="unprotectProgressText">Unlocking your PDF...</p>
+          <div class="progress-track">
+            <div class="progress-bar" id="unprotectProgressBar"></div>
+          </div>
+        </div>
+
+        <div class="result-card" id="unprotectResult" hidden>
+          <h4>✓ Your File is Ready!</h4>
+          <p>Your unlocked PDF is ready to download.</p>
+          <div class="result-details">
+            <p><strong>File:</strong> <span id="unprotectOutputName"></span></p>
+            <p><strong>Size:</strong> <span id="unprotectOutputSize"></span></p>
+          </div>
+          <div class="button-row">
+            <button type="button" class="primary-btn download-btn" id="unprotectDownloadBtn">
+              Download PDF Now
+            </button>
+            <button type="button" class="secondary-btn" id="unprotectResetBtn">
+              Process Another File
+            </button>
+          </div>
+        </div>
+
+        <div class="error-message" id="unprotectError" hidden></div>
+
+      </section>
+
+      <!-- ================= COMPARE PDF ================= -->
+      <section class="tool-panel" id="panel-compare" role="tabpanel" aria-labelledby="tab-compare" hidden>
+
+        <h3>Compare PDF Files</h3>
+        <p>Check two PDF documents side by side and review their differences.</p>
+
+        <div class="compare-grid">
+
+          <div class="compare-card">
+            <h4>Original PDF</h4>
+
+            <div class="upload-zone" id="compareDropZone1">
+              <div class="upload-icon">📄</div>
+              <p>Select the original PDF</p>
+              <input type="file" id="compareFile1" accept=".pdf,application/pdf">
+            </div>
+
+            <div class="file-preview" id="comparePreview1" hidden>
+              <div class="file-preview-card">
+                <div class="file-icon">PDF</div>
+                <div>
+                  <strong id="compareName1"></strong>
+                  <small id="compareSize1"></small>
+                </div>
+                <button type="button" class="remove-btn" id="compareRemove1">Remove</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="compare-card">
+            <h4>Modified PDF</h4>
+
+            <div class="upload-zone" id="compareDropZone2">
+              <div class="upload-icon">📄</div>
+              <p>Select the modified PDF</p>
+              <input type="file" id="compareFile2" accept=".pdf,application/pdf">
+            </div>
+
+            <div class="file-preview" id="comparePreview2" hidden>
+              <div class="file-preview-card">
+                <div class="file-icon">PDF</div>
+                <div>
+                  <strong id="compareName2"></strong>
+                  <small id="compareSize2"></small>
+                </div>
+                <button type="button" class="remove-btn" id="compareRemove2">Remove</button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <div class="button-row">
+          <button type="button" class="primary-btn" id="compareBtn">
+            Compare PDF Files
+          </button>
+        </div>
+
+        <div class="progress-container" id="compareProgress" hidden>
+          <p id="compareProgressText">Comparing your documents...</p>
+          <div class="progress-track">
+            <div class="progress-bar" id="compareProgressBar"></div>
+          </div>
+        </div>
+
+        <div class="comparison-result" id="compareResult" hidden>
+          <h4>Comparison Results</h4>
+
+          <div class="result-details">
+            <p><strong>Original Pages:</strong> <span id="compareOriginalPages"></span></p>
+            <p><strong>Original Size:</strong> <span id="compareOriginalSize"></span></p>
+            <p><strong>Modified Pages:</strong> <span id="compareModifiedPages"></span></p>
+            <p><strong>Modified Size:</strong> <span id="compareModifiedSize"></span></p>
+            <p><strong>Page Difference:</strong> <span id="comparePageDifference"></span></p>
+          </div>
+
+          <p id="compareSummaryText"></p>
+
+          <div class="compare-summary">
+            <h4>Original Document Text</h4>
+            <div id="compareOriginalText"></div>
+          </div>
+
+          <div class="compare-summary">
+            <h4>Modified Document Text</h4>
+            <div id="compareModifiedText"></div>
+          </div>
+
+          <div class="compare-summary">
+            <h4>Text Differences</h4>
+            <div id="compareDifferences"></div>
+          </div>
+
+          <div class="button-row">
+            <button type="button" class="secondary-btn" id="compareResetBtn">
+              Compare Other Files
+            </button>
+          </div>
+        </div>
+
+        <div class="error-message" id="compareError" hidden></div>
+
+      </section>
+
+      <!-- ================= ESIGN PDF ================= -->
+      <section class="tool-panel" id="panel-esign" role="tabpanel" aria-labelledby="tab-esign" hidden>
+
+        <h3>Sign Your PDF</h3>
+        <p>Add your handwritten signature to your PDF document.</p>
+
+        <div class="upload-zone" id="esignDropZone">
+          <div class="upload-icon">✍️</div>
+          <h4>Select a PDF file</h4>
+          <p>Choose the document you want to sign.</p>
+          <input type="file" id="esignFile" accept=".pdf,application/pdf">
+        </div>
+
+        <div class="file-preview" id="esignFilePreview" hidden>
+          <div class="file-preview-card">
+            <div class="file-icon">PDF</div>
+            <div>
+              <strong id="esignFileName"></strong>
+              <small>
+                <span id="esignFileSize"></span> ·
+                <span id="esignPageCount"></span>
+              </small>
+            </div>
+            <button type="button" class="remove-btn" id="esignRemoveBtn">Remove</button>
+          </div>
+        </div>
+
+        <div class="signature-area">
+          <label>Draw Your Signature</label>
+
+          <div class="signature-canvas-wrapper">
+            <canvas id="signatureCanvas" width="700" height="180"></canvas>
+            <div id="signaturePlaceholder">Draw your signature here</div>
+          </div>
+
+          <div class="button-row">
+            <button type="button" class="secondary-btn" id="esignClearBtn">
+              Clear Signature
+            </button>
+          </div>
+
+          <p class="signature-status" id="signatureStatus">
+            Use your finger, mouse or stylus to sign above.
+          </p>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="esignTargetPage">Signature Page</label>
+            <input
+              type="number"
+              id="esignTargetPage"
+              min="1"
+              value="1"
+              placeholder="Page number">
+          </div>
+
+          <div class="form-group">
+            <label for="esignPosition">Signature Position</label>
+            <select id="esignPosition">
+              <option value="bottom-right">Bottom Right</option>
+              <option value="bottom-left">Bottom Left</option>
+              <option value="bottom-center">Bottom Center</option>
+              <option value="top-right">Top Right</option>
+              <option value="top-left">Top Left</option>
+              <option value="top-center">Top Center</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="esignSize">Signature Size</label>
+          <select id="esignSize">
+            <option value="small">Small</option>
+            <option value="medium" selected>Medium</option>
+            <option value="large">Large</option>
+          </select>
+        </div>
+
+        <div class="button-row">
+          <button type="button" class="primary-btn" id="esignBtn">
+            Sign PDF
+          </button>
+        </div>
+
+        <div class="progress-container" id="esignProgress" hidden>
+          <p id="esignProgressText">Adding your signature...</p>
+          <div class="progress-track">
+            <div class="progress-bar" id="esignProgressBar"></div>
+          </div>
+        </div>
+
+        <div class="result-card" id="esignResult" hidden>
+          <h4>✓ Your File is Ready!</h4>
+          <p>Your signed PDF is ready to download.</p>
+          <div class="result-details">
+            <p><strong>File:</strong> <span id="esignOutputName"></span></p>
+            <p><strong>Size:</strong> <span id="esignOutputSize"></span></p>
+          </div>
+          <div class="button-row">
+            <button type="button" class="primary-btn download-btn" id="esignDownloadBtn">
+              Download PDF Now
+            </button>
+            <button type="button" class="secondary-btn" id="esignResetBtn">
+              Process Another File
+            </button>
+          </div>
+        </div>
+
+        <div class="error-message" id="esignError" hidden></div>
+
+      </section>
+
+      <!-- ================= PDF PRO TIPS ================= -->
+      <section class="tool-panel" id="panel-tips" role="tabpanel" aria-labelledby="tab-tips" hidden>
+
+        <h3>PDF Pro Tips</h3>
+        <p>A few simple tips to help you get the best results from your PDF files.</p>
+
+        <div class="tips-grid">
+
+          <article class="tip-card">
+            <h4>📑 Keep Files Organised</h4>
+            <p>Give your PDF files clear names so you can find the right document whenever you need it.</p>
+          </article>
+
+          <article class="tip-card">
+            <h4>🔒 Use Strong Passwords</h4>
+            <p>Choose a password that is difficult to guess and keep it somewhere safe.</p>
+          </article>
+
+          <article class="tip-card">
+            <h4>🖼️ Choose Clear Images</h4>
+            <p>Use sharp, well-lit images when creating PDFs for better-looking documents.</p>
+          </article>
+
+          <article class="tip-card">
+            <h4>✍️ Check Your Signature</h4>
+            <p>Review the signature position and page number before creating your signed PDF.</p>
+          </article>
+
+          <article class="tip-card">
+            <h4>📄 Review Before Sharing</h4>
+            <p>Open your finished PDF and check that all pages and information look correct.</p>
+          </article>
+
+          <article class="tip-card">
+            <h4>💾 Keep a Backup</h4>
+            <p>Save an original copy of important documents before making changes.</p>
+          </article>
+
+        </div>
+
+      </section>
+
+    </div>
+  </main>
+
+  <!-- ================= FOOTER ================= -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+
+      <div class="footer-brand">
+        <span class="footer-logo">UT</span>
+        <span>UT Tech Solution</span>
+      </div>
+
+      <p class="footer-support">
+        Need help? Contact us anytime:
+      </p>
+
+      <a
+        class="footer-email"
+        href="mailto:uttechsolution.official@gmail.com">
+        uttechsolution.official@gmail.com
+      </a>
+
+      <p class="footer-copyright">
+        © 2026 UT Tech Solution. All Rights Reserved.
+      </p>
+
+    </div>
+  </footer>
+
+  <!-- ================= BACK TO TOP ================= -->
+  <button
+    type="button"
+    class="back-to-top"
+    id="backToTop"
+    aria-label="Back to top">
+    ↑
+  </button>
+
+  <!-- Existing application JavaScript -->
+  <script type="module" src="js/main.js"></script>
+
+  <!-- Hamburger menu interaction -->
+  <script>
+    (() => {
+      const toggle = document.getElementById("mobileMenuToggle");
+      const nav = document.getElementById("navigation");
+      const close = document.getElementById("menuClose");
+
+      if (!toggle || !nav) return;
+
+      function setMenuOpen(open) {
+        nav.classList.toggle("is-open", open);
+
+        toggle.setAttribute("aria-expanded", String(open));
+        toggle.setAttribute(
+          "aria-label",
+          open ? "Close tools menu" : "Open tools menu"
+        );
+      }
+
+      toggle.addEventListener("click", () => {
+        setMenuOpen(!nav.classList.contains("is-open"));
+      });
+
+      close?.addEventListener("click", () => {
+        setMenuOpen(false);
+      });
+
+      nav.querySelectorAll(".tool-tab").forEach(tab => {
+        tab.addEventListener("click", () => {
+          setMenuOpen(false);
+        });
+      });
+
+      document.addEventListener("click", event => {
+        if (
+          !nav.contains(event.target) &&
+          !toggle.contains(event.target)
+        ) {
+          setMenuOpen(false);
+        }
+      });
+
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+          setMenuOpen(false);
+        }
+      });
+    })();
+  </script>
+
+</body>
+</html>
