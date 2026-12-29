@@ -1,403 +1,175 @@
-import * as EncryptLibrary from "https://cdn.jsdelivr.net/npm/@pdfsmaller/pdf-encrypt-lite@1.2.0/+esm";
+import { encryptPDF } from "https://cdn.jsdelivr.net/npm/@pdfsmaller/pdf-encrypt-lite@1.2.0/+esm";
 
-export function initProtect() {
-    const get = id => document.getElementById(id);
+(() => {
+  "use strict";
 
-    const dropZone = get("protectDropZone");
-    const fileInput = get("protectFile");
-    const preview = get("protectFilePreview");
-    const fileName = get("protectFileName");
-    const fileSize = get("protectFileSize");
-    const removeButton = get("protectRemoveBtn");
+  const $ = id => document.getElementById(id);
+  const e = {
+    drop: $("protectDropZone"), file: $("protectFile"),
+    preview: $("protectFilePreview"), name: $("protectFileName"),
+    size: $("protectFileSize"), remove: $("protectRemoveBtn"),
+    password: $("protectPassword"), toggle: $("protectTogglePassword"),
+    strength: $("protectPasswordStrength"), label: $("protectStrengthLabel"),
+    bar: $("protectStrengthBar"), confirm: $("protectConfirmPassword"),
+    toggleConfirm: $("protectToggleConfirm"), button: $("protectBtn"),
+    progress: $("protectProgress"), progressText: $("protectProgressText"),
+    progressBar: $("protectProgressBar"), result: $("protectResult"),
+    outputName: $("protectOutputName"), outputSize: $("protectOutputSize"),
+    download: $("protectDownloadBtn"), reset: $("protectResetBtn"),
+    error: $("protectError")
+  };
 
-    const passwordInput = get("protectPassword");
-    const togglePassword = get("protectTogglePassword");
-    const confirmInput = get("protectConfirmPassword");
-    const toggleConfirm = get("protectToggleConfirm");
+  let file = null, url = null, blob = null, filename = "";
 
-    const strength = get("protectPasswordStrength");
-    const strengthLabel = get("protectStrengthLabel");
-    const strengthBar = get("protectStrengthBar");
+  const size = n => n < 1024 ? `${n} B` :
+    n < 1048576 ? `${(n / 1024).toFixed(1)} KB` :
+    `${(n / 1048576).toFixed(2)} MB`;
 
-    const protectButton = get("protectBtn");
-    const progress = get("protectProgress");
-    const progressText = get("protectProgressText");
-    const progressBar = get("protectProgressBar");
+  function error(message) {
+    e.error.textContent = message;
+    e.error.hidden = false;
+  }
 
-    const result = get("protectResult");
-    const outputName = get("protectOutputName");
-    const outputSize = get("protectOutputSize");
-    const downloadButton = get("protectDownloadBtn");
-    const resetButton = get("protectResetBtn");
-    const errorBox = get("protectError");
+  function clearError() {
+    e.error.textContent = "";
+    e.error.hidden = true;
+  }
 
-    if (!dropZone || !fileInput || !protectButton) return;
+  function progress(value, message) {
+    e.progress.hidden = false;
+    e.progressText.textContent = message;
+    e.progressBar.style.width = `${value}%`;
+    e.progressBar.setAttribute("aria-valuenow", value);
+  }
 
-    let selectedFile = null;
-    let outputBlob = null;
-    let outputUrl = null;
-    let isProcessing = false;
+  function release() {
+    if (url) URL.revokeObjectURL(url);
+    url = blob = null;
+    filename = "";
+  }
 
-    function formatSize(bytes) {
-        if (bytes < 1024) return `${bytes} Bytes`;
+  function selectFile(f) {
+    clearError();
+    if (!f) return;
 
-        const units = ["KB", "MB", "GB"];
-        let size = bytes / 1024;
-        let index = 0;
-
-        while (size >= 1024 && index < units.length - 1) {
-            size /= 1024;
-            index++;
-        }
-
-        return `${size.toFixed(2)} ${units[index]}`;
+    if (f.type !== "application/pdf" &&
+        !f.name.toLowerCase().endsWith(".pdf")) {
+      error("Please select a valid PDF file.");
+      return;
     }
 
-    function showError(message) {
-        if (!errorBox) return;
-        errorBox.textContent = message;
-        errorBox.hidden = false;
+    if (f.size > 500 * 1024 * 1024) {
+      error("Please choose a PDF smaller than 500 MB.");
+      return;
     }
 
-    function clearError() {
-        if (!errorBox) return;
-        errorBox.textContent = "";
-        errorBox.hidden = true;
+    file = f;
+    e.name.textContent = f.name;
+    e.size.textContent = size(f.size);
+    e.preview.hidden = false;
+    e.result.hidden = true;
+    e.progress.hidden = true;
+    release();
+  }
+
+  function passwordStrength(value) {
+    let score = 0;
+    if (value.length >= 8) score++;
+    if (value.length >= 12) score++;
+    if (/[a-z]/.test(value) && /[A-Z]/.test(value)) score++;
+    if (/\d/.test(value)) score++;
+    if (/[^A-Za-z0-9]/.test(value)) score++;
+
+    const labels = ["Very Weak", "Weak", "Fair", "Good", "Strong", "Very Strong"];
+    e.label.textContent = value ? labels[score] : "Not entered";
+    e.bar.style.width = `${score * 20}%`;
+    e.bar.dataset.strength = String(score);
+    e.strength.setAttribute("aria-valuenow", String(score));
+  }
+
+  async function protect() {
+    clearError();
+
+    if (!file) return error("Please select a PDF file.");
+    const password = e.password.value;
+    if (password.length < 4) return error("Use a password with at least 4 characters.");
+    if (password !== e.confirm.value) return error("The passwords do not match.");
+    if (e.button.disabled) return;
+
+    e.button.disabled = true;
+    e.result.hidden = true;
+    release();
+
+    try {
+      progress(15, "Reading your PDF...");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+
+      progress(40, "Applying password protection...");
+      const encrypted = await encryptPDF(bytes, password);
+
+      progress(85, "Preparing your protected PDF...");
+      blob = new Blob([encrypted], { type: "application/pdf" });
+      filename = `${file.name.replace(/\.pdf$/i, "")}-protected.pdf`;
+      url = URL.createObjectURL(blob);
+
+      e.outputName.textContent = filename;
+      e.outputSize.textContent = size(blob.size);
+      progress(100, "Your protected PDF is ready!");
+      e.result.hidden = false;
+    } catch (err) {
+      console.error(err);
+      error(err.message || "Could not protect this PDF. It may be damaged or unsupported.");
+    } finally {
+      e.button.disabled = false;
     }
-
-    function setProgress(percent, message) {
-        if (progress) progress.hidden = false;
-        if (progressText) progressText.textContent = message;
-
-        if (progressBar) {
-            progressBar.style.width = `${percent}%`;
-            progressBar.setAttribute("aria-valuenow", String(percent));
-        }
-    }
-
-    function hideProgress() {
-        if (progress) progress.hidden = true;
-        if (progressBar) progressBar.style.width = "0%";
-    }
-
-    function releaseOutput() {
-        if (outputUrl) URL.revokeObjectURL(outputUrl);
-        outputUrl = null;
-        outputBlob = null;
-    }
-
-    function updateInterface() {
-        if (preview) preview.hidden = !selectedFile;
-
-        if (selectedFile) {
-            if (fileName) fileName.textContent = selectedFile.name;
-            if (fileSize) fileSize.textContent = formatSize(selectedFile.size);
-        }
-
-        if (protectButton) {
-            protectButton.disabled = !selectedFile || isProcessing;
-        }
-
-        if (removeButton) removeButton.disabled = isProcessing;
-    }
-
-    function calculateStrength(password) {
-        let score = 0;
-
-        if (password.length >= 8) score++;
-        if (password.length >= 12) score++;
-        if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score++;
-        if (/\d/.test(password)) score++;
-        if (/[^A-Za-z0-9]/.test(password)) score++;
-
-        return score;
-    }
-
-    function updateStrength() {
-        const password = passwordInput?.value || "";
-        const score = calculateStrength(password);
-
-        const labels = [
-            "Enter a password",
-            "Very weak",
-            "Weak",
-            "Fair",
-            "Strong",
-            "Very strong"
-        ];
-
-        if (strengthLabel) {
-            strengthLabel.textContent = labels[score];
-        }
-
-        if (strengthBar) {
-            strengthBar.style.width = `${score * 20}%`;
-            strengthBar.dataset.strength =
-                score >= 4 ? "strong" :
-                score >= 3 ? "medium" :
-                score > 0 ? "weak" : "empty";
-        }
-
-        if (strength) {
-            strength.setAttribute("aria-label", labels[score]);
-        }
-    }
-
-    function setBusy(busy) {
-        isProcessing = busy;
-
-        protectButton.disabled = busy || !selectedFile;
-
-        if (busy) {
-            protectButton.dataset.originalText = protectButton.textContent;
-            protectButton.innerHTML =
-                '<span class="loading-spinner"></span> Protecting PDF...';
-        } else if (protectButton.dataset.originalText) {
-            protectButton.textContent = protectButton.dataset.originalText;
-        }
-
-        protectButton.classList.toggle("loading", busy);
-
-        fileInput.disabled = busy;
-        passwordInput.disabled = busy;
-        confirmInput.disabled = busy;
-
-        updateInterface();
-    }
-
-    async function selectFile(file) {
-        if (!file || isProcessing) return;
-
-        clearError();
-
-        const valid =
-            file.type === "application/pdf" ||
-            /\.pdf$/i.test(file.name);
-
-        if (!valid) {
-            showError("Please select a PDF file.");
-            return;
-        }
-
-        if (file.size > 500 * 1024 * 1024) {
-            showError("The PDF file cannot exceed 500 MB.");
-            return;
-        }
-
-        selectedFile = file;
-        releaseOutput();
-
-        if (result) result.hidden = true;
-
-        updateInterface();
-    }
-
-    async function protectPdf() {
-        if (isProcessing) return;
-
-        clearError();
-
-        if (!selectedFile) {
-            showError("Please select a PDF file first.");
-            return;
-        }
-
-        const password = passwordInput?.value || "";
-        const confirmation = confirmInput?.value || "";
-
-        if (password.length < 8 || password.length > 128) {
-            showError("Your password must contain between 8 and 128 characters.");
-            return;
-        }
-
-        if (/\s/.test(password)) {
-            showError("Please do not use spaces in your password.");
-            return;
-        }
-
-        if (password !== confirmation) {
-            showError("The passwords do not match.");
-            return;
-        }
-
-        if (typeof EncryptLibrary.encryptPDF !== "function") {
-            showError(
-                "The PDF encryption service did not load the expected encryptPDF function. Please verify the library version and its API."
-            );
-            return;
-        }
-
-        releaseOutput();
-        if (result) result.hidden = true;
-
-        setBusy(true);
-
-        try {
-            setProgress(15, "Reading your PDF...");
-
-            const inputBytes = new Uint8Array(
-                await selectedFile.arrayBuffer()
-            );
-
-            setProgress(40, "Adding password protection...");
-
-            const encryptedResult = await EncryptLibrary.encryptPDF(
-                inputBytes,
-                password
-            );
-
-            const encryptedBytes =
-                encryptedResult instanceof Uint8Array
-                    ? encryptedResult
-                    : encryptedResult instanceof ArrayBuffer
-                        ? new Uint8Array(encryptedResult)
-                        : encryptedResult?.data instanceof Uint8Array
-                            ? encryptedResult.data
-                            : null;
-
-            if (!encryptedBytes) {
-                throw new Error(
-                    "The encryption service returned an unsupported result."
-                );
-            }
-
-            setProgress(85, "Preparing your protected PDF...");
-
-            outputBlob = new Blob(
-                [encryptedBytes],
-                { type: "application/pdf" }
-            );
-
-            outputUrl = URL.createObjectURL(outputBlob);
-
-            const baseName = selectedFile.name.replace(/\.pdf$/i, "");
-
-            if (outputName) {
-                outputName.textContent = `${baseName}-protected.pdf`;
-            }
-
-            if (outputSize) {
-                outputSize.textContent = formatSize(outputBlob.size);
-            }
-
-            setProgress(100, "Your protected PDF is ready!");
-
-            if (result) {
-                result.hidden = false;
-                result.scrollIntoView({
-                    behavior: "smooth",
-                    block: "nearest"
-                });
-            }
-
-            hideProgress();
-        } catch (error) {
-            console.error("PDF protection failed:", error);
-
-            showError(
-                error.message ||
-                "Unable to protect this PDF. Please try again."
-            );
-
-            hideProgress();
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    function downloadPdf() {
-        if (!outputBlob || !outputUrl) {
-            showError("Please protect your PDF before downloading.");
-            return;
-        }
-
-        const link = document.createElement("a");
-        link.href = outputUrl;
-        link.download = outputName?.textContent || "protected.pdf";
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-    }
-
-    function resetTool() {
-        if (isProcessing) return;
-
-        selectedFile = null;
-        releaseOutput();
-        clearError();
-        hideProgress();
-
-        fileInput.value = "";
-        passwordInput.value = "";
-        confirmInput.value = "";
-
-        passwordInput.disabled = false;
-        confirmInput.disabled = false;
-        fileInput.disabled = false;
-
-        if (result) result.hidden = true;
-
-        updateStrength();
-        updateInterface();
-    }
-
-    function toggleVisibility(input) {
-        if (!input) return;
-        input.type = input.type === "password" ? "text" : "password";
-    }
-
-    togglePassword?.addEventListener("click", () => {
-        toggleVisibility(passwordInput);
-    });
-
-    toggleConfirm?.addEventListener("click", () => {
-        toggleVisibility(confirmInput);
-    });
-
-    passwordInput?.addEventListener("input", updateStrength);
-
-    fileInput.addEventListener("change", event => {
-        selectFile(event.target.files?.[0]);
-        fileInput.value = "";
-    });
-
-    dropZone.addEventListener("click", event => {
-        if (event.target.closest("button") || event.target.closest("input")) return;
-        if (!isProcessing) fileInput.click();
-    });
-
-    dropZone.addEventListener("dragover", event => {
-        event.preventDefault();
-        if (!isProcessing) dropZone.classList.add("drag-over");
-    });
-
-    dropZone.addEventListener("dragleave", event => {
-        if (!dropZone.contains(event.relatedTarget)) {
-            dropZone.classList.remove("drag-over");
-        }
-    });
-
-    dropZone.addEventListener("drop", event => {
-        event.preventDefault();
-        dropZone.classList.remove("drag-over");
-        if (!isProcessing) selectFile(event.dataTransfer.files?.[0]);
-    });
-
-    removeButton?.addEventListener("click", () => {
-        if (isProcessing) return;
-
-        selectedFile = null;
-        releaseOutput();
-        clearError();
-
-        if (result) result.hidden = true;
-        updateInterface();
-    });
-
-    protectButton.addEventListener("click", protectPdf);
-    downloadButton?.addEventListener("click", downloadPdf);
-    resetButton?.addEventListener("click", resetTool);
-
-    updateStrength();
-    updateInterface();
-}
+  }
+
+  function download() {
+    if (!url) return error("Your protected PDF is not ready.");
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+  }
+
+  function reset() {
+    file = null;
+    e.file.value = "";
+    e.password.value = "";
+    e.confirm.value = "";
+    e.preview.hidden = true;
+    e.result.hidden = true;
+    e.progress.hidden = true;
+    e.progressBar.style.width = "0%";
+    e.button.disabled = false;
+    passwordStrength("");
+    clearError();
+    release();
+  }
+
+  e.file.addEventListener("change", ev => selectFile(ev.target.files[0]));
+  e.drop.addEventListener("dragover", ev => {
+    ev.preventDefault();
+    e.drop.classList.add("drag-over");
+  });
+  e.drop.addEventListener("dragleave", () => e.drop.classList.remove("drag-over"));
+  e.drop.addEventListener("drop", ev => {
+    ev.preventDefault();
+    e.drop.classList.remove("drag-over");
+    selectFile(ev.dataTransfer.files[0]);
+  });
+
+  e.password.addEventListener("input", () => passwordStrength(e.password.value));
+  e.toggle.addEventListener("click", () => {
+    e.password.type = e.password.type === "password" ? "text" : "password";
+  });
+  e.toggleConfirm.addEventListener("click", () => {
+    e.confirm.type = e.confirm.type === "password" ? "text" : "password";
+  });
+
+  e.remove.addEventListener("click", reset);
+  e.button.addEventListener("click", protect);
+  e.download.addEventListener("click", download);
+  e.reset.addEventListener("click", reset);
+  window.addEventListener("beforeunload", release);
+})();
