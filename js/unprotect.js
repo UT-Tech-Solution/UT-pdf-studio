@@ -1,335 +1,160 @@
-import * as EncryptLibrary from "https://cdn.jsdelivr.net/npm/@pdfsmaller/pdf-encrypt-lite@1.2.0/+esm";
+import {
+  decryptPDF,
+  isEncrypted
+} from "https://cdn.jsdelivr.net/npm/@pdfsmaller/pdf-decrypt-lite@1.2.0/+esm";
 
-export function initUnprotect() {
-    const get = id => document.getElementById(id);
+(() => {
+  "use strict";
 
-    const dropZone = get("unprotectDropZone");
-    const fileInput = get("unprotectFile");
-    const preview = get("unprotectFilePreview");
-    const fileName = get("unprotectFileName");
-    const fileSize = get("unprotectFileSize");
-    const removeButton = get("unprotectRemoveBtn");
+  const $ = id => document.getElementById(id);
+  const e = {
+    drop: $("unprotectDropZone"), file: $("unprotectFile"),
+    preview: $("unprotectFilePreview"), name: $("unprotectFileName"),
+    size: $("unprotectFileSize"), remove: $("unprotectRemoveBtn"),
+    password: $("unprotectPassword"), toggle: $("unprotectTogglePassword"),
+    button: $("unprotectBtn"), progress: $("unprotectProgress"),
+    progressText: $("unprotectProgressText"),
+    progressBar: $("unprotectProgressBar"), result: $("unprotectResult"),
+    outputName: $("unprotectOutputName"), outputSize: $("unprotectOutputSize"),
+    download: $("unprotectDownloadBtn"), reset: $("unprotectResetBtn"),
+    error: $("unprotectError")
+  };
 
-    const passwordInput = get("unprotectPassword");
-    const togglePassword = get("unprotectTogglePassword");
-    const actionButton = get("unprotectBtn");
+  let file = null, url = null, blob = null, filename = "";
 
-    const progress = get("unprotectProgress");
-    const progressText = get("unprotectProgressText");
-    const progressBar = get("unprotectProgressBar");
+  const size = n => n < 1024 ? `${n} B` :
+    n < 1048576 ? `${(n / 1024).toFixed(1)} KB` :
+    `${(n / 1048576).toFixed(2)} MB`;
 
-    const result = get("unprotectResult");
-    const outputName = get("unprotectOutputName");
-    const outputSize = get("unprotectOutputSize");
-    const downloadButton = get("unprotectDownloadBtn");
-    const resetButton = get("unprotectResetBtn");
-    const errorBox = get("unprotectError");
+  function error(message) {
+    e.error.textContent = message;
+    e.error.hidden = false;
+  }
 
-    if (!dropZone || !fileInput || !actionButton) return;
+  function clearError() {
+    e.error.textContent = "";
+    e.error.hidden = true;
+  }
 
-    let selectedFile = null;
-    let outputBlob = null;
-    let outputUrl = null;
-    let isProcessing = false;
+  function progress(value, message) {
+    e.progress.hidden = false;
+    e.progressText.textContent = message;
+    e.progressBar.style.width = `${value}%`;
+    e.progressBar.setAttribute("aria-valuenow", value);
+  }
 
-    function formatSize(bytes) {
-        if (bytes < 1024) return `${bytes} Bytes`;
+  function release() {
+    if (url) URL.revokeObjectURL(url);
+    url = blob = null;
+    filename = "";
+  }
 
-        const units = ["KB", "MB", "GB"];
-        let size = bytes / 1024;
-        let index = 0;
+  function selectFile(f) {
+    clearError();
+    if (!f) return;
 
-        while (size >= 1024 && index < units.length - 1) {
-            size /= 1024;
-            index++;
-        }
-
-        return `${size.toFixed(2)} ${units[index]}`;
+    if (f.type !== "application/pdf" &&
+        !f.name.toLowerCase().endsWith(".pdf")) {
+      error("Please select a valid PDF file.");
+      return;
     }
 
-    function showError(message) {
-        if (!errorBox) return;
-        errorBox.textContent = message;
-        errorBox.hidden = false;
+    if (f.size > 500 * 1024 * 1024) {
+      error("Please choose a PDF smaller than 500 MB.");
+      return;
     }
 
-    function clearError() {
-        if (!errorBox) return;
-        errorBox.textContent = "";
-        errorBox.hidden = true;
+    file = f;
+    e.name.textContent = f.name;
+    e.size.textContent = size(f.size);
+    e.preview.hidden = false;
+    e.result.hidden = true;
+    e.progress.hidden = true;
+    release();
+  }
+
+  async function unlock() {
+    clearError();
+
+    if (!file) return error("Please select a protected PDF.");
+    if (!e.password.value) return error("Enter the current PDF password.");
+    if (e.button.disabled) return;
+
+    e.button.disabled = true;
+    e.result.hidden = true;
+    release();
+
+    try {
+      progress(15, "Reading your PDF...");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+
+      progress(35, "Checking PDF protection...");
+      const info = await isEncrypted(bytes);
+
+      if (!info.encrypted) {
+        throw new Error("This PDF does not appear to be password-protected.");
+      }
+
+      progress(55, "Removing password protection...");
+      const decrypted = await decryptPDF(bytes, e.password.value);
+
+      progress(85, "Preparing your unlocked PDF...");
+      blob = new Blob([decrypted], { type: "application/pdf" });
+      filename = `${file.name.replace(/\.pdf$/i, "")}-unlocked.pdf`;
+      url = URL.createObjectURL(blob);
+
+      e.outputName.textContent = filename;
+      e.outputSize.textContent = size(blob.size);
+      progress(100, "Your unlocked PDF is ready!");
+      e.result.hidden = false;
+    } catch (err) {
+      console.error(err);
+      error(err.message || "Unable to unlock this PDF. Check the password and try again.");
+    } finally {
+      e.button.disabled = false;
     }
-
-    function setProgress(percent, message) {
-        if (progress) progress.hidden = false;
-        if (progressText) progressText.textContent = message;
-
-        if (progressBar) {
-            progressBar.style.width = `${percent}%`;
-            progressBar.setAttribute("aria-valuenow", String(percent));
-        }
-    }
-
-    function hideProgress() {
-        if (progress) progress.hidden = true;
-        if (progressBar) progressBar.style.width = "0%";
-    }
-
-    function releaseOutput() {
-        if (outputUrl) URL.revokeObjectURL(outputUrl);
-        outputUrl = null;
-        outputBlob = null;
-    }
-
-    function updateInterface() {
-        if (preview) preview.hidden = !selectedFile;
-
-        if (selectedFile) {
-            if (fileName) fileName.textContent = selectedFile.name;
-            if (fileSize) fileSize.textContent = formatSize(selectedFile.size);
-        }
-
-        if (actionButton) {
-            actionButton.disabled = !selectedFile || isProcessing;
-        }
-
-        if (removeButton) removeButton.disabled = isProcessing;
-    }
-
-    function setBusy(busy) {
-        isProcessing = busy;
-
-        actionButton.disabled = busy || !selectedFile;
-
-        if (busy) {
-            actionButton.dataset.originalText = actionButton.textContent;
-            actionButton.innerHTML =
-                '<span class="loading-spinner"></span> Unlocking PDF...';
-        } else if (actionButton.dataset.originalText) {
-            actionButton.textContent = actionButton.dataset.originalText;
-        }
-
-        actionButton.classList.toggle("loading", busy);
-
-        fileInput.disabled = busy;
-        passwordInput.disabled = busy;
-
-        updateInterface();
-    }
-
-    function selectFile(file) {
-        if (!file || isProcessing) return;
-
-        clearError();
-
-        const valid =
-            file.type === "application/pdf" ||
-            /\.pdf$/i.test(file.name);
-
-        if (!valid) {
-            showError("Please select a valid PDF file.");
-            return;
-        }
-
-        if (file.size > 500 * 1024 * 1024) {
-            showError("The PDF file cannot exceed 500 MB.");
-            return;
-        }
-
-        selectedFile = file;
-        releaseOutput();
-
-        if (result) result.hidden = true;
-
-        updateInterface();
-    }
-
-    async function unlockPdf() {
-        if (isProcessing) return;
-
-        clearError();
-
-        if (!selectedFile) {
-            showError("Please select a PDF file first.");
-            return;
-        }
-
-        const password = passwordInput?.value || "";
-
-        if (!password) {
-            showError("Please enter the PDF password.");
-            return;
-        }
-
-        const decryptFunction =
-            EncryptLibrary.decryptPDF ||
-            EncryptLibrary.decryptPdf ||
-            EncryptLibrary.unlockPDF;
-
-        if (typeof decryptFunction !== "function") {
-            showError(
-                "The selected encryption package does not expose a supported PDF decryption function. Please verify the package API before using this tool."
-            );
-            return;
-        }
-
-        releaseOutput();
-        if (result) result.hidden = true;
-
-        setBusy(true);
-
-        try {
-            setProgress(15, "Reading your protected PDF...");
-
-            const inputBytes = new Uint8Array(
-                await selectedFile.arrayBuffer()
-            );
-
-            setProgress(45, "Checking your password...");
-
-            const decryptedResult = await decryptFunction(
-                inputBytes,
-                password
-            );
-
-            const decryptedBytes =
-                decryptedResult instanceof Uint8Array
-                    ? decryptedResult
-                    : decryptedResult instanceof ArrayBuffer
-                        ? new Uint8Array(decryptedResult)
-                        : decryptedResult?.data instanceof Uint8Array
-                            ? decryptedResult.data
-                            : null;
-
-            if (!decryptedBytes) {
-                throw new Error(
-                    "The decryption service returned an unsupported result."
-                );
-            }
-
-            setProgress(85, "Preparing your unlocked PDF...");
-
-            outputBlob = new Blob(
-                [decryptedBytes],
-                { type: "application/pdf" }
-            );
-
-            outputUrl = URL.createObjectURL(outputBlob);
-
-            const baseName = selectedFile.name.replace(/\.pdf$/i, "");
-
-            if (outputName) {
-                outputName.textContent = `${baseName}-unlocked.pdf`;
-            }
-
-            if (outputSize) {
-                outputSize.textContent = formatSize(outputBlob.size);
-            }
-
-            setProgress(100, "Your unlocked PDF is ready!");
-
-            if (result) {
-                result.hidden = false;
-                result.scrollIntoView({
-                    behavior: "smooth",
-                    block: "nearest"
-                });
-            }
-
-            hideProgress();
-        } catch (error) {
-            console.error("PDF unlock failed:", error);
-
-            showError(
-                error.message ||
-                "Unable to unlock this PDF. Check your password and try again."
-            );
-
-            hideProgress();
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    function downloadPdf() {
-        if (!outputBlob || !outputUrl) {
-            showError("Please unlock your PDF before downloading.");
-            return;
-        }
-
-        const link = document.createElement("a");
-        link.href = outputUrl;
-        link.download = outputName?.textContent || "unlocked.pdf";
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-    }
-
-    function resetTool() {
-        if (isProcessing) return;
-
-        selectedFile = null;
-        releaseOutput();
-        clearError();
-        hideProgress();
-
-        fileInput.value = "";
-        passwordInput.value = "";
-        fileInput.disabled = false;
-        passwordInput.disabled = false;
-
-        if (result) result.hidden = true;
-
-        updateInterface();
-    }
-
-    togglePassword?.addEventListener("click", () => {
-        if (!passwordInput) return;
-
-        passwordInput.type =
-            passwordInput.type === "password" ? "text" : "password";
-    });
-
-    fileInput.addEventListener("change", event => {
-        selectFile(event.target.files?.[0]);
-        fileInput.value = "";
-    });
-
-    dropZone.addEventListener("click", event => {
-        if (event.target.closest("button") || event.target.closest("input")) return;
-        if (!isProcessing) fileInput.click();
-    });
-
-    dropZone.addEventListener("dragover", event => {
-        event.preventDefault();
-        if (!isProcessing) dropZone.classList.add("drag-over");
-    });
-
-    dropZone.addEventListener("dragleave", event => {
-        if (!dropZone.contains(event.relatedTarget)) {
-            dropZone.classList.remove("drag-over");
-        }
-    });
-
-    dropZone.addEventListener("drop", event => {
-        event.preventDefault();
-        dropZone.classList.remove("drag-over");
-        if (!isProcessing) selectFile(event.dataTransfer.files?.[0]);
-    });
-
-    removeButton?.addEventListener("click", () => {
-        if (isProcessing) return;
-
-        selectedFile = null;
-        releaseOutput();
-        clearError();
-
-        if (result) result.hidden = true;
-        updateInterface();
-    });
-
-    actionButton.addEventListener("click", unlockPdf);
-    downloadButton?.addEventListener("click", downloadPdf);
-    resetButton?.addEventListener("click", resetTool);
-
-    updateInterface();
-}
+  }
+
+  function download() {
+    if (!url) return error("Your unlocked PDF is not ready.");
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+  }
+
+  function reset() {
+    file = null;
+    e.file.value = "";
+    e.password.value = "";
+    e.preview.hidden = true;
+    e.result.hidden = true;
+    e.progress.hidden = true;
+    e.progressBar.style.width = "0%";
+    e.button.disabled = false;
+    clearError();
+    release();
+  }
+
+  e.file.addEventListener("change", ev => selectFile(ev.target.files[0]));
+  e.drop.addEventListener("dragover", ev => {
+    ev.preventDefault();
+    e.drop.classList.add("drag-over");
+  });
+  e.drop.addEventListener("dragleave", () => e.drop.classList.remove("drag-over"));
+  e.drop.addEventListener("drop", ev => {
+    ev.preventDefault();
+    e.drop.classList.remove("drag-over");
+    selectFile(ev.dataTransfer.files[0]);
+  });
+
+  e.toggle.addEventListener("click", () => {
+    e.password.type = e.password.type === "password" ? "text" : "password";
+  });
+
+  e.remove.addEventListener("click", reset);
+  e.button.addEventListener("click", unlock);
+  e.download.addEventListener("click", download);
+  e.reset.addEventListener("click", reset);
+  window.addEventListener("beforeunload", release);
+})();
