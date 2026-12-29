@@ -1,449 +1,328 @@
-import { PDFDocument, PageSizes, degrees } from "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/+esm";
+import { PDFDocument } from "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/+esm";
 
-export function initImageToPdf() {
-    const get = id => document.getElementById(id);
+(() => {
+  "use strict";
 
-    const dropZone = get("imageDropZone");
-    const fileInput = get("imageFiles");
-    const previewSection = get("imagePreviewSection");
-    const fileCount = get("imageFileCount");
-    const clearAll = get("imageClearAll");
-    const previewGrid = get("imagePreviewGrid");
+  const $ = id => document.getElementById(id);
 
-    const pageSizeInput = get("imagePageSize");
-    const orientationInput = get("imageOrientation");
-    const marginInput = get("imageMargin");
+  const el = {
+    drop: $("imageDropZone"),
+    files: $("imageFiles"),
+    preview: $("imagePreviewSection"),
+    count: $("imageFileCount"),
+    clear: $("imageClearAll"),
+    grid: $("imagePreviewGrid"),
+    pageSize: $("imagePageSize"),
+    orientation: $("imageOrientation"),
+    margin: $("imageMargin"),
+    convert: $("imageConvertBtn"),
+    progress: $("imageProgress"),
+    progressText: $("imageProgressText"),
+    progressBar: $("imageProgressBar"),
+    result: $("imageResult"),
+    outputName: $("imageOutputName"),
+    outputSize: $("imageOutputSize"),
+    download: $("imageDownloadBtn"),
+    reset: $("imageResetBtn"),
+    error: $("imageError")
+  };
 
-    const convertButton = get("imageConvertBtn");
-    const progress = get("imageProgress");
-    const progressText = get("imageProgressText");
-    const progressBar = get("imageProgressBar");
+  let selectedFiles = [];
+  let downloadUrl = null;
+  let outputBlob = null;
+  let outputFilename = "";
 
-    const result = get("imageResult");
-    const outputName = get("imageOutputName");
-    const outputSize = get("imageOutputSize");
-    const downloadButton = get("imageDownloadBtn");
-    const resetButton = get("imageResetBtn");
-    const errorBox = get("imageError");
+  const MAX_FILES = 100;
+  const MAX_TOTAL_SIZE = 500 * 1024 * 1024;
 
-    if (!dropZone || !fileInput || !convertButton) return;
+  function formatSize(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / 1048576).toFixed(2)} MB`;
+  }
 
-    const MAX_FILES = 100;
-    const MAX_TOTAL_SIZE = 500 * 1024 * 1024;
+  function showError(message) {
+    el.error.textContent = message;
+    el.error.hidden = false;
+  }
 
-    let files = [];
-    let outputBlob = null;
-    let outputUrl = null;
-    let isProcessing = false;
+  function clearError() {
+    el.error.textContent = "";
+    el.error.hidden = true;
+  }
 
-    const supportedTypes = [
-        "image/jpeg",
-        "image/png"
-    ];
+  function setProgress(percent, message) {
+    el.progress.hidden = false;
+    el.progressText.textContent = message;
+    el.progressBar.style.width = `${percent}%`;
+    el.progressBar.setAttribute("role", "progressbar");
+    el.progressBar.setAttribute("aria-valuemin", "0");
+    el.progressBar.setAttribute("aria-valuemax", "100");
+    el.progressBar.setAttribute("aria-valuenow", String(percent));
+  }
 
-    function formatSize(bytes) {
-        if (bytes < 1024) return `${bytes} Bytes`;
+  function releaseDownload() {
+    if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+    downloadUrl = null;
+    outputBlob = null;
+    outputFilename = "";
+  }
 
-        const units = ["KB", "MB", "GB"];
-        let size = bytes / 1024;
-        let index = 0;
+  function isSupportedImage(file) {
+    const name = file.name.toLowerCase();
+    return file.type === "image/jpeg" ||
+      file.type === "image/png" ||
+      /\.(jpe?g|png)$/.test(name);
+  }
 
-        while (size >= 1024 && index < units.length - 1) {
-            size /= 1024;
-            index++;
-        }
+  function renderFiles() {
+    el.grid.replaceChildren();
+    el.count.textContent = selectedFiles.length;
+    el.preview.hidden = selectedFiles.length === 0;
 
-        return `${size.toFixed(2)} ${units[index]}`;
+    selectedFiles.forEach((file, index) => {
+      const card = document.createElement("div");
+      card.className = "image-preview-card";
+
+      const image = document.createElement("img");
+      image.alt = file.name;
+      image.src = URL.createObjectURL(file);
+      image.style.maxWidth = "100%";
+
+      const details = document.createElement("div");
+      details.className = "image-preview-details";
+
+      const name = document.createElement("strong");
+      name.textContent = file.name;
+
+      const size = document.createElement("small");
+      size.textContent = formatSize(file.size);
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "remove-btn";
+      remove.textContent = "Remove";
+      remove.addEventListener("click", () => {
+        URL.revokeObjectURL(image.src);
+        selectedFiles.splice(index, 1);
+        renderFiles();
+        el.result.hidden = true;
+        releaseDownload();
+        clearError();
+      });
+
+      details.append(name, size);
+      card.append(image, details, remove);
+      el.grid.appendChild(card);
+    });
+  }
+
+  function addFiles(fileList) {
+    clearError();
+
+    const incoming = Array.from(fileList || []);
+    if (!incoming.length) return;
+
+    const invalid = incoming.filter(file => !isSupportedImage(file));
+
+    if (invalid.length) {
+      showError("Only JPG, JPEG and PNG images are supported.");
+      return;
     }
 
-    function showError(message) {
-        if (!errorBox) return;
-        errorBox.textContent = message;
-        errorBox.hidden = false;
+    const combined = [...selectedFiles, ...incoming];
+
+    if (combined.length > MAX_FILES) {
+      showError(`You can select up to ${MAX_FILES} images.`);
+      return;
     }
 
-    function clearError() {
-        if (!errorBox) return;
-        errorBox.textContent = "";
-        errorBox.hidden = true;
+    const totalSize = combined.reduce((sum, file) => sum + file.size, 0);
+
+    if (totalSize > MAX_TOTAL_SIZE) {
+      showError("The total image size must not exceed 500 MB.");
+      return;
     }
 
-    function setProgress(percent, message) {
-        if (progress) progress.hidden = false;
-        if (progressText) progressText.textContent = message;
+    selectedFiles = combined;
+    renderFiles();
+    el.result.hidden = true;
+    el.progress.hidden = true;
+    releaseDownload();
+  }
 
-        if (progressBar) {
-            progressBar.style.width = `${percent}%`;
-            progressBar.setAttribute("aria-valuenow", String(percent));
-        }
+  function getPageDimensions(width, height) {
+    const size = el.pageSize.value;
+    const orientation = el.orientation.value;
+
+    let pageWidth;
+    let pageHeight;
+
+    if (size === "a4") {
+      pageWidth = 595.28;
+      pageHeight = 841.89;
+    } else if (size === "letter") {
+      pageWidth = 612;
+      pageHeight = 792;
+    } else {
+      pageWidth = width * 0.75;
+      pageHeight = height * 0.75;
     }
 
-    function hideProgress() {
-        if (progress) progress.hidden = true;
-
-        if (progressBar) {
-            progressBar.style.width = "0%";
-            progressBar.setAttribute("aria-valuenow", "0");
-        }
+    if (orientation === "landscape" ||
+        (orientation === "auto" && width > height)) {
+      if (pageHeight > pageWidth) {
+        [pageWidth, pageHeight] = [pageHeight, pageWidth];
+      }
+    } else if (orientation === "portrait") {
+      if (pageWidth > pageHeight) {
+        [pageWidth, pageHeight] = [pageHeight, pageWidth];
+      }
     }
 
-    function releaseOutput() {
-        if (outputUrl) {
-            URL.revokeObjectURL(outputUrl);
-            outputUrl = null;
-        }
-        outputBlob = null;
+    return [pageWidth, pageHeight];
+  }
+
+  async function convertImages() {
+    clearError();
+
+    if (!selectedFiles.length) {
+      showError("Please select at least one JPG or PNG image.");
+      return;
     }
 
-    function updateInterface() {
-        if (previewSection) {
-            previewSection.hidden = files.length === 0;
-        }
+    if (el.convert.disabled) return;
 
-        if (fileCount) {
-            fileCount.textContent =
-                `${files.length} ${files.length === 1 ? "image" : "images"}`;
-        }
+    el.convert.disabled = true;
+    el.result.hidden = true;
+    releaseDownload();
 
-        if (clearAll) clearAll.disabled = isProcessing || files.length === 0;
-        if (convertButton) convertButton.disabled = isProcessing || files.length === 0;
+    try {
+      const pdf = await PDFDocument.create();
+      const margin = Number(el.margin.value) || 0;
 
-        if (!previewGrid) return;
+      for (let i = 0; i < selectedFiles.length; i++) {
+        const file = selectedFiles[i];
 
-        previewGrid.replaceChildren();
+        setProgress(
+          Math.round((i / selectedFiles.length) * 85),
+          `Processing image ${i + 1} of ${selectedFiles.length}...`
+        );
 
-        files.forEach((file, index) => {
-            const card = document.createElement("div");
-            card.className = "image-preview-card";
+        const bytes = await file.arrayBuffer();
+        const isPNG = file.type === "image/png" ||
+          file.name.toLowerCase().endsWith(".png");
 
-            const image = document.createElement("img");
-            image.alt = file.name;
-            image.src = URL.createObjectURL(file);
+        const embedded = isPNG
+          ? await pdf.embedPng(bytes)
+          : await pdf.embedJpg(bytes);
 
-            const name = document.createElement("span");
-            name.className = "image-preview-name";
-            name.textContent = file.name;
+        const [pageWidth, pageHeight] = getPageDimensions(
+          embedded.width,
+          embedded.height
+        );
 
-            const remove = document.createElement("button");
-            remove.type = "button";
-            remove.className = "file-remove-btn";
-            remove.textContent = "Remove";
-            remove.disabled = isProcessing;
-            remove.addEventListener("click", () => {
-                if (isProcessing) return;
-                files.splice(index, 1);
-                updateInterface();
-            });
+        const page = pdf.addPage([pageWidth, pageHeight]);
 
-            card.append(image, name, remove);
-            previewGrid.appendChild(card);
+        const availableWidth = Math.max(1, pageWidth - margin * 2);
+        const availableHeight = Math.max(1, pageHeight - margin * 2);
+
+        const scale = Math.min(
+          availableWidth / embedded.width,
+          availableHeight / embedded.height
+        );
+
+        const imageWidth = embedded.width * scale;
+        const imageHeight = embedded.height * scale;
+
+        page.drawImage(embedded, {
+          x: (pageWidth - imageWidth) / 2,
+          y: (pageHeight - imageHeight) / 2,
+          width: imageWidth,
+          height: imageHeight
         });
+      }
+
+      setProgress(92, "Creating your PDF...");
+
+      const pdfBytes = await pdf.save();
+      outputBlob = new Blob([pdfBytes], {
+        type: "application/pdf"
+      });
+
+      outputFilename = "converted-images.pdf";
+      downloadUrl = URL.createObjectURL(outputBlob);
+
+      el.outputName.textContent = outputFilename;
+      el.outputSize.textContent = formatSize(outputBlob.size);
+
+      setProgress(100, "Your PDF is ready!");
+      el.result.hidden = false;
+
+    } catch (error) {
+      console.error("Image to PDF error:", error);
+      showError(
+        error.message || "Unable to convert these images. Please try again."
+      );
+    } finally {
+      el.convert.disabled = false;
+    }
+  }
+
+  function downloadPDF() {
+    if (!downloadUrl || !outputBlob) {
+      showError("Your PDF is not ready. Please convert your images again.");
+      return;
     }
 
-    function addFiles(selectedFiles) {
-        if (isProcessing) return;
-
-        clearError();
-
-        for (const file of Array.from(selectedFiles || [])) {
-            const validType =
-                supportedTypes.includes(file.type) ||
-                /\.(jpe?g|png)$/i.test(file.name);
-
-            if (!validType) {
-                showError("Only JPG, JPEG and PNG images are supported.");
-                continue;
-            }
-
-            if (files.length >= MAX_FILES) {
-                showError(`You can add up to ${MAX_FILES} images.`);
-                break;
-            }
-
-            const totalSize = files.reduce(
-                (sum, item) => sum + item.size,
-                0
-            );
-
-            if (totalSize + file.size > MAX_TOTAL_SIZE) {
-                showError("The total image upload size cannot exceed 500 MB.");
-                break;
-            }
-
-            const duplicate = files.some(item =>
-                item.name === file.name &&
-                item.size === file.size &&
-                item.lastModified === file.lastModified
-            );
-
-            if (!duplicate) files.push(file);
-        }
-
-        updateInterface();
-    }
-
-    function loadImage(file) {
-        return new Promise((resolve, reject) => {
-            const url = URL.createObjectURL(file);
-            const image = new Image();
-
-            image.onload = () => {
-                URL.revokeObjectURL(url);
-                resolve(image);
-            };
-
-            image.onerror = () => {
-                URL.revokeObjectURL(url);
-                reject(new Error(`Unable to read image: ${file.name}`));
-            };
-
-            image.src = url;
-        });
-    }
-
-    function getPageDimensions(image) {
-        const selectedSize = pageSizeInput?.value || "a4";
-        const orientation = orientationInput?.value || "auto";
-
-        let dimensions;
-
-        if (selectedSize === "letter") {
-            dimensions = [...PageSizes.Letter];
-        } else if (selectedSize === "fit") {
-            return [image.width, image.height];
-        } else {
-            dimensions = [...PageSizes.A4];
-        }
-
-        const isLandscape = orientation === "landscape" ||
-            (orientation === "auto" && image.width > image.height);
-
-        if (orientation === "portrait") {
-            if (dimensions[0] > dimensions[1]) {
-                dimensions.reverse();
-            }
-        } else if (isLandscape) {
-            if (dimensions[1] > dimensions[0]) {
-                dimensions.reverse();
-            }
-        }
-
-        return dimensions;
-    }
-
-    function setBusy(busy) {
-        isProcessing = busy;
-
-        if (convertButton) {
-            convertButton.disabled = busy || files.length === 0;
-            convertButton.classList.toggle("loading", busy);
-
-            if (busy) {
-                convertButton.dataset.originalText = convertButton.textContent;
-                convertButton.innerHTML =
-                    '<span class="loading-spinner"></span> Creating PDF...';
-            } else if (convertButton.dataset.originalText) {
-                convertButton.textContent = convertButton.dataset.originalText;
-            }
-        }
-
-        fileInput.disabled = busy;
-        if (pageSizeInput) pageSizeInput.disabled = busy;
-        if (orientationInput) orientationInput.disabled = busy;
-        if (marginInput) marginInput.disabled = busy;
-
-        updateInterface();
-    }
-
-    async function convertImages() {
-        if (isProcessing) return;
-
-        clearError();
-
-        if (!files.length) {
-            showError("Please add at least one image.");
-            return;
-        }
-
-        releaseOutput();
-        if (result) result.hidden = true;
-
-        setBusy(true);
-
-        try {
-            const pdf = await PDFDocument.create();
-            const margin = Number(marginInput?.value || 0);
-
-            for (let index = 0; index < files.length; index++) {
-                const file = files[index];
-
-                setProgress(
-                    Math.round((index / files.length) * 85),
-                    `Adding image ${index + 1} of ${files.length}...`
-                );
-
-                const image = await loadImage(file);
-                const bytes = await file.arrayBuffer();
-
-                const isPng =
-                    file.type === "image/png" ||
-                    /\.png$/i.test(file.name);
-
-                const embeddedImage = isPng
-                    ? await pdf.embedPng(bytes)
-                    : await pdf.embedJpg(bytes);
-
-                const [pageWidth, pageHeight] = getPageDimensions(image);
-
-                const page = pdf.addPage([pageWidth, pageHeight]);
-
-                const availableWidth = Math.max(1, pageWidth - margin * 2);
-                const availableHeight = Math.max(1, pageHeight - margin * 2);
-
-                const scale = Math.min(
-                    availableWidth / embeddedImage.width,
-                    availableHeight / embeddedImage.height
-                );
-
-                const width = embeddedImage.width * scale;
-                const height = embeddedImage.height * scale;
-
-                page.drawImage(embeddedImage, {
-                    x: (pageWidth - width) / 2,
-                    y: (pageHeight - height) / 2,
-                    width,
-                    height
-                });
-            }
-
-            setProgress(92, "Preparing your PDF...");
-
-            const bytes = await pdf.save();
-
-            outputBlob = new Blob(
-                [bytes],
-                { type: "application/pdf" }
-            );
-
-            outputUrl = URL.createObjectURL(outputBlob);
-
-            if (outputName) {
-                outputName.textContent = "images-to-pdf.pdf";
-            }
-
-            if (outputSize) {
-                outputSize.textContent = formatSize(outputBlob.size);
-            }
-
-            setProgress(100, "Your PDF is ready!");
-
-            if (result) {
-                result.hidden = false;
-                result.scrollIntoView({
-                    behavior: "smooth",
-                    block: "nearest"
-                });
-            }
-
-            hideProgress();
-        } catch (error) {
-            console.error("Image to PDF failed:", error);
-
-            showError(
-                error.message ||
-                "Unable to convert these images. Please try again."
-            );
-
-            hideProgress();
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    function downloadPdf() {
-        if (!outputBlob || !outputUrl) {
-            showError("Please create your PDF before downloading.");
-            return;
-        }
-
-        const link = document.createElement("a");
-        link.href = outputUrl;
-        link.download = outputName?.textContent || "images-to-pdf.pdf";
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-    }
-
-    function resetTool() {
-        if (isProcessing) return;
-
-        files = [];
-        releaseOutput();
-        clearError();
-        hideProgress();
-
-        fileInput.value = "";
-        fileInput.disabled = false;
-
-        if (result) result.hidden = true;
-
-        updateInterface();
-
-        dropZone.scrollIntoView({
-            behavior: "smooth",
-            block: "center"
-        });
-    }
-
-    fileInput.addEventListener("change", event => {
-        addFiles(event.target.files);
-        fileInput.value = "";
-    });
-
-    dropZone.addEventListener("click", event => {
-        if (
-            event.target.closest("button") ||
-            event.target.closest("input")
-        ) return;
-
-        if (!isProcessing) fileInput.click();
-    });
-
-    dropZone.addEventListener("keydown", event => {
-        if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            if (!isProcessing) fileInput.click();
-        }
-    });
-
-    dropZone.addEventListener("dragover", event => {
-        event.preventDefault();
-        if (!isProcessing) dropZone.classList.add("drag-over");
-    });
-
-    dropZone.addEventListener("dragleave", event => {
-        if (!dropZone.contains(event.relatedTarget)) {
-            dropZone.classList.remove("drag-over");
-        }
-    });
-
-    dropZone.addEventListener("drop", event => {
-        event.preventDefault();
-        dropZone.classList.remove("drag-over");
-
-        if (!isProcessing) addFiles(event.dataTransfer.files);
-    });
-
-    clearAll?.addEventListener("click", () => {
-        if (isProcessing) return;
-        files = [];
-        clearError();
-        updateInterface();
-    });
-
-    convertButton.addEventListener("click", convertImages);
-    downloadButton?.addEventListener("click", downloadPdf);
-    resetButton?.addEventListener("click", resetTool);
-
-    updateInterface();
-}
+    const link = document.createElement("a");
+    link.href = downloadUrl;
+    link.download = outputFilename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
+  function resetTool() {
+    selectedFiles = [];
+
+    el.files.value = "";
+    el.grid.replaceChildren();
+    el.count.textContent = "0";
+    el.preview.hidden = true;
+    el.result.hidden = true;
+    el.progress.hidden = true;
+    el.progressBar.style.width = "0%";
+    el.convert.disabled = false;
+
+    clearError();
+    releaseDownload();
+  }
+
+  el.files.addEventListener("change", event => {
+    addFiles(event.target.files);
+    event.target.value = "";
+  });
+
+  el.drop.addEventListener("dragover", event => {
+    event.preventDefault();
+    el.drop.classList.add("drag-over");
+  });
+
+  el.drop.addEventListener("dragleave", () => {
+    el.drop.classList.remove("drag-over");
+  });
+
+  el.drop.addEventListener("drop", event => {
+    event.preventDefault();
+    el.drop.classList.remove("drag-over");
+    addFiles(event.dataTransfer.files);
+  });
+
+  el.clear.addEventListener("click", resetTool);
+  el.convert.addEventListener("click", convertImages);
+  el.download.addEventListener("click", downloadPDF);
+  el.reset.addEventListener("click", resetTool);
+
+  window.addEventListener("beforeunload", releaseDownload);
+})();
